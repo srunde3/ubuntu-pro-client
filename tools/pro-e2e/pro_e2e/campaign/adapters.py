@@ -38,6 +38,7 @@ from pro_e2e.campaign.domain.records import (
     parse_record,
     parse_unit,
 )
+from pro_e2e.campaign.domain.redaction import SecretMarker, redact
 from pro_e2e.campaign.ports import (
     CampaignExistsError,
     CampaignNotFoundError,
@@ -491,7 +492,11 @@ class TarBundleWriter:
     """Writes a gzipped tarball whose bytes depend only on its entries."""
 
     def write(
-        self, output: Path, top: str, entries: Sequence[BundleEntry]
+        self,
+        output: Path,
+        top: str,
+        entries: Sequence[BundleEntry],
+        markers: Sequence[SecretMarker],
     ) -> list[str]:
         if output.exists():
             raise CampaignError(
@@ -504,7 +509,7 @@ class TarBundleWriter:
         temp = Path(temp_name)
         try:
             with os.fdopen(handle, "wb") as raw:
-                skipped = self._write_archive(raw, top, entries)
+                skipped = self._write_archive(raw, top, entries, markers)
             # mkstemp makes the file private; use the umask's mode instead.
             umask = os.umask(0)
             os.umask(umask)
@@ -522,7 +527,10 @@ class TarBundleWriter:
 
     @staticmethod
     def _write_archive(
-        raw: IO[bytes], top: str, entries: Sequence[BundleEntry]
+        raw: IO[bytes],
+        top: str,
+        entries: Sequence[BundleEntry],
+        markers: Sequence[SecretMarker],
     ) -> list[str]:
         skipped = []
         with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as zipped:
@@ -535,6 +543,7 @@ class TarBundleWriter:
                     else:
                         skipped.append(entry.name)
                         continue
+                    data = redact(data, markers)
                     info = tarfile.TarInfo("{}/{}".format(top, entry.name))
                     info.size = len(data)
                     info.mode = 0o644

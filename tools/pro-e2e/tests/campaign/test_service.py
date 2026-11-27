@@ -14,6 +14,7 @@ from pro_e2e.campaign.domain.records import (
     StartedRecord,
     Unit,
 )
+from pro_e2e.campaign.domain.redaction import SecretMarker
 from pro_e2e.campaign.service import CampaignService
 from pro_e2e.jobs.domain.pools import Pool
 from tests.conftest import FakeBundleWriter, FakeFeatureReader, FakeJobFiles
@@ -612,13 +613,17 @@ def completed(service, store):
     return "1234567"
 
 
-def export(service, tmp_path, jobs=None, writer=None):
+TOKEN = "C1token"
+
+
+def export(service, tmp_path, jobs=None, writer=None, secrets=None):
     writer = writer or FakeBundleWriter()
     response = service.export_campaign(
         campaign_id="1234567",
         output=tmp_path / "out.tar.gz",
         jobs=jobs or FakeJobFiles(tmp_path),
         writer=writer,
+        secrets=secrets or {},
     )
     return response, writer
 
@@ -668,6 +673,17 @@ class TestExportCampaign:
         assert "audit/records.jsonl" in writer.entries
         for name in ("SUMMARY.md", "export.json", "units.csv"):
             assert writer.entries[name].data
+
+    def test_secrets_become_the_writer_markers(
+        self, service, completed, tmp_path
+    ):
+        _, writer = export(
+            service, tmp_path, secrets={"contract_token": TOKEN}
+        )
+
+        assert writer.markers == (
+            SecretMarker(b"C1token", b"<REDACTED:contract_token>"),
+        )
 
     def test_summary_shows_each_unit_once_in_its_final_state(
         self, service, completed, tmp_path

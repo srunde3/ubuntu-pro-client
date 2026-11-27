@@ -33,6 +33,7 @@ from pro_e2e.campaign.domain.records import (
     StartedRecord,
     Unit,
 )
+from pro_e2e.campaign.domain.redaction import SecretMarker
 from pro_e2e.campaign.domain.state import state_of
 from pro_e2e.campaign.ports import (
     CampaignExistsError,
@@ -424,6 +425,23 @@ class TestJobDirFiles:
         }
 
 
+NO_SECRETS = ()
+
+
+def read_members(output):
+    with tarfile.open(output) as archive:
+        return {
+            name: archive.extractfile(name).read()
+            for name in archive.getnames()
+        }
+
+
+TOKEN = "C1token"
+
+
+TOKEN_MARKER = SecretMarker(TOKEN.encode(), b"<REDACTED:contract_token>")
+
+
 class TestTarBundleWriter:
     def entries(self, tmp_path):
         source = tmp_path / "source.log"
@@ -437,7 +455,7 @@ class TestTarBundleWriter:
         output = tmp_path / "out" / "bundle.tar.gz"
 
         skipped = TarBundleWriter().write(
-            output, "LP-1", self.entries(tmp_path)
+            output, "LP-1", self.entries(tmp_path), NO_SECRETS
         )
 
         assert skipped == []
@@ -449,12 +467,30 @@ class TestTarBundleWriter:
             member = archive.extractfile("LP-1/jobs/x/stdout.log")
             assert member.read() == b"copied"
 
+    def test_redacts_rendered_and_copied_entries(self, tmp_path):
+        source = tmp_path / "source.log"
+        source.write_text("attach " + TOKEN)
+        entries = [
+            BundleEntry(name="b.txt", data=("token " + TOKEN).encode()),
+            BundleEntry(name="jobs/x/stdout.log", source=source),
+        ]
+        output = tmp_path / "bundle.tar.gz"
+
+        TarBundleWriter().write(output, "LP-1", entries, (TOKEN_MARKER,))
+
+        assert read_members(output) == {
+            "LP-1/b.txt": b"token <REDACTED:contract_token>",
+            "LP-1/jobs/x/stdout.log": b"attach <REDACTED:contract_token>",
+        }
+
     def test_same_entries_give_the_same_bytes(self, tmp_path):
         first, second = tmp_path / "1.tar.gz", tmp_path / "2.tar.gz"
         entries = self.entries(tmp_path)
 
-        TarBundleWriter().write(first, "LP-1", entries)
-        TarBundleWriter().write(second, "LP-1", list(reversed(entries)))
+        TarBundleWriter().write(first, "LP-1", entries, NO_SECRETS)
+        TarBundleWriter().write(
+            second, "LP-1", list(reversed(entries)), NO_SECRETS
+        )
 
         assert first.read_bytes() == second.read_bytes()
 
@@ -462,21 +498,27 @@ class TestTarBundleWriter:
         output = tmp_path / "bundle.tar.gz"
         entries = [BundleEntry(name="gone", source=tmp_path / "absent")]
 
-        assert TarBundleWriter().write(output, "LP-1", entries) == ["gone"]
+        skipped = TarBundleWriter().write(output, "LP-1", entries, NO_SECRETS)
+
+        assert skipped == ["gone"]
 
     def test_never_replaces_an_existing_file(self, tmp_path):
         output = tmp_path / "bundle.tar.gz"
         output.write_bytes(b"precious")
 
         with pytest.raises(CampaignError, match="already exists"):
-            TarBundleWriter().write(output, "LP-1", self.entries(tmp_path))
+            TarBundleWriter().write(
+                output, "LP-1", self.entries(tmp_path), NO_SECRETS
+            )
 
         assert output.read_bytes() == b"precious"
 
     def test_leaves_no_temporary_file(self, tmp_path):
         output = tmp_path / "out" / "bundle.tar.gz"
 
-        TarBundleWriter().write(output, "LP-1", self.entries(tmp_path))
+        TarBundleWriter().write(
+            output, "LP-1", self.entries(tmp_path), NO_SECRETS
+        )
 
         assert [path.name for path in output.parent.iterdir()] == [
             "bundle.tar.gz"
@@ -486,7 +528,9 @@ class TestTarBundleWriter:
         output = tmp_path / "bundle.tar.gz"
         previous = os.umask(0o022)
         try:
-            TarBundleWriter().write(output, "LP-1", self.entries(tmp_path))
+            TarBundleWriter().write(
+                output, "LP-1", self.entries(tmp_path), NO_SECRETS
+            )
         finally:
             os.umask(previous)
 

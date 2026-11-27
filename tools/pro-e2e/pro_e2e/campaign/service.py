@@ -60,6 +60,7 @@ from pro_e2e.campaign.domain.records import (
     validate_campaign_id,
     validate_install_from,
 )
+from pro_e2e.campaign.domain.redaction import redaction_markers
 from pro_e2e.campaign.domain.schedule import InFlightJob, plan_campaign
 from pro_e2e.campaign.domain.signals import (
     DEFAULT_OVERDUE_SECONDS,
@@ -634,6 +635,7 @@ class CampaignService:
         output: Path,
         jobs: JobFiles,
         writer: BundleWriter,
+        secrets: Mapping[str, str],
     ) -> ExportCampaignResponse:
         """Write a complete campaign's evidence bundle to ``output``.
 
@@ -641,6 +643,8 @@ class CampaignService:
         reviewer, every attempt's job files under ``jobs/``, and the raw
         campaign files under ``audit/``. Only a complete
         campaign exports: evidence is a finished record, never a snapshot.
+        ``secrets`` maps option names to values; each value is replaced in
+        every file by a marker naming its options.
         """
         records = self._store.read_records(campaign_id)
         current = state_of(records)
@@ -709,7 +713,9 @@ class CampaignService:
                 data=render_units_csv(statuses).encode(),
             ),
         ]
-        skipped = writer.write(output, campaign_id, entries)
+        skipped = writer.write(
+            output, campaign_id, entries, redaction_markers(secrets)
+        )
 
         return ExportCampaignResponse(
             campaign_id=campaign_id,

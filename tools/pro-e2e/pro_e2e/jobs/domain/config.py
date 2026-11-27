@@ -125,3 +125,12 @@ def shown_options(behave: Mapping[str, str]) -> dict[str, str]:
         name: SECRET_SHOWN if name in SECRET_OPTIONS else value
         for name, value in sorted(behave.items())
     }
+
+
+def secret_options(behave: Mapping[str, str]) -> dict[str, str]:
+    """The secret behave options that are set, with their values."""
+    return {
+        name: value
+        for name, value in behave.items()
+        if name in SECRET_OPTIONS and value
+    }

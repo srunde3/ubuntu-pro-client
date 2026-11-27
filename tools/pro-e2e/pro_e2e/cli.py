@@ -60,6 +60,7 @@ from pro_e2e.jobs.adapters import (
     LocalWorkspace,
 )
 from pro_e2e.jobs.domain import layout
+from pro_e2e.jobs.domain.config import secret_options
 from pro_e2e.jobs.domain.limits import (
     DEFAULT_FIND_LIMIT,
     DEFAULT_JOB_LIST_LIMIT,
@@ -344,6 +345,7 @@ def _command_export(args: argparse.Namespace) -> BaseModel:
         output=Path(output).expanduser().resolve(),
         jobs=JobDirFiles(layout.jobs_dir(state)),
         writer=TarBundleWriter(),
+        secrets=secret_options(_job_service(state).read_config().behave),
     )
 
 

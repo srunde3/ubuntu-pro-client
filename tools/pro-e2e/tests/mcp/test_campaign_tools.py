@@ -1,8 +1,12 @@
 """Campaign tools over the real MCP protocol, in process."""
 
+import tarfile
+
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 
+from pro_e2e.jobs.adapters import FileConfigStore
+from pro_e2e.jobs.domain.config import CheckoutConfig
 from pro_e2e.mcp.server import mcp
 from tests.conftest import FakeJobRunner, result_error_text, result_json
 
@@ -381,6 +385,37 @@ async def test_export_campaign_writes_the_bundle(repo, jobs, tmp_path):
         tmp_path / "state" / "exports" / "1234567.tar.gz"
     )
     assert payload["counts"]["passed"] == 2
+
+
+TOKEN = "C1token"
+
+
+@pytest.mark.asyncio
+async def test_export_campaign_redacts_configured_secrets(
+    repo, jobs, tmp_path
+):
+    state = tmp_path / "state"
+    FileConfigStore(lambda: state).write(
+        CheckoutConfig(behave={"contract_token": TOKEN})
+    )
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool("create_campaign", {"campaign_id": "1234567"})
+        await client.call_tool(
+            "control_campaign", {"campaign_id": "1234567", "action": "run"}
+        )
+        settle(jobs)
+        # The fake runner numbers its jobs from job1.
+        log = state / "jobs" / "job1" / "stdout.log"
+        log.parent.mkdir(parents=True)
+        log.write_text("attach " + TOKEN)
+
+        result = await client.call_tool(
+            "export_campaign", {"campaign_id": "1234567"}
+        )
+
+    with tarfile.open(result_json(result)["path"]) as archive:
+        bundled = archive.extractfile("1234567/jobs/job1/stdout.log").read()
+    assert bundled == b"attach <REDACTED:contract_token>"
 
 
 @pytest.mark.asyncio

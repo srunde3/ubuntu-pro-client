@@ -101,7 +101,9 @@ is the only way a non-passing unit is ever re-run. It always sets the
 campaign's intent to run. `kill_job` kills a job that has hung: the job is
 interrupted, and a running campaign queues its unit again.
 `export_campaign` writes a complete campaign's evidence bundle under
-`exports/`.
+`exports/`. Every secret set in the config is replaced, in every file of
+the bundle, by a marker naming its option, such as
+`<REDACTED:contract_token>`.
 
 Everything is also usable without the server through the `pro-e2e`
 CLI, whose commands are the tools' own under noun-first names (`job run`

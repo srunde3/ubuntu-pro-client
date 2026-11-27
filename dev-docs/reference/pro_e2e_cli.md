@@ -338,8 +338,10 @@ Errors: an unknown kind, family, or preset.
 ## campaign export
 
 Write a complete campaign's evidence bundle as a `.tar.gz`, for attaching to
-an SRU bug. Prints the bundle's path, the counts by state, how many jobs were
-bundled, and any job files that were missing.
+an SRU bug. Every secret set in the config is replaced, in every file of the
+bundle, by a marker naming its option, such as `<REDACTED:contract_token>`.
+Prints the bundle's path, the counts by state, how many jobs were bundled, and
+any job files that were missing.
 
 Required arguments:
 

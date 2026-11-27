@@ -21,6 +21,7 @@ from pro_e2e.campaign.domain.records import (
     Scope,
     Unit,
 )
+from pro_e2e.campaign.domain.redaction import SecretMarker
 from pro_e2e.jobs.domain.pools import Pool
 
 
@@ -178,9 +179,14 @@ class BundleWriter(Protocol):
     """Writes an export bundle as one archive."""
 
     def write(
-        self, output: Path, top: str, entries: Sequence[BundleEntry]
+        self,
+        output: Path,
+        top: str,
+        entries: Sequence[BundleEntry],
+        markers: Sequence[SecretMarker],
     ) -> list[str]:
-        """Write ``entries`` under the directory ``top`` into ``output``.
+        """Write ``entries`` under the directory ``top`` into ``output``,
+        each with every secret in ``markers`` redacted.
 
         Returns the names of entries whose source file did not exist; those
         are left out. Never replaces an existing file: raises CampaignError

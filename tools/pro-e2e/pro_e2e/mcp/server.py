@@ -52,6 +52,7 @@ from pro_e2e.jobs.adapters import (
     LocalWorkspace,
 )
 from pro_e2e.jobs.domain import layout
+from pro_e2e.jobs.domain.config import secret_options
 from pro_e2e.jobs.domain.jobs import InstallFrom
 from pro_e2e.jobs.domain.limits import (
     DEFAULT_FIND_LIMIT,
@@ -1025,9 +1026,11 @@ def retry_units(
         "Write a complete campaign's evidence bundle, a .tar.gz for an SRU "
         "bug: SUMMARY.md and units.csv for a reviewer, export.json, every "
         "attempt's job files, and the raw campaign files. Only a complete "
-        "campaign exports. Written under the state directory's exports/, "
-        "never over an existing file. Returns the path, the counts, how "
-        "many jobs were bundled and any job files that were missing."
+        "campaign exports. Every configured secret is replaced by "
+        "<REDACTED:option> in every file. Written under the state "
+        "directory's exports/, never over an existing file. Returns the "
+        "path, the counts, how many jobs were bundled and any job files "
+        "that were missing."
     )
 )
 def export_campaign(campaign_id: CampaignIdArg) -> ExportCampaignResponse:
@@ -1037,6 +1040,7 @@ def export_campaign(campaign_id: CampaignIdArg) -> ExportCampaignResponse:
         output=layout.export_file(state, campaign_id),
         jobs=JobDirFiles(layout.jobs_dir(state)),
         writer=TarBundleWriter(),
+        secrets=secret_options(_service.read_config().behave),
     )
 
 

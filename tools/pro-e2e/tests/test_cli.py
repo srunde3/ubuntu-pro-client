@@ -14,6 +14,8 @@ from pro_e2e.campaign.domain.records import (
     Unit,
 )
 from pro_e2e.cli import main
+from pro_e2e.jobs.adapters import FileConfigStore
+from pro_e2e.jobs.domain.config import CheckoutConfig
 
 pytestmark = pytest.mark.integration
 
@@ -21,6 +23,7 @@ UNIT_A_JAMMY = ["features/a.feature", "A", "jammy", "lxd-container"]
 UNIT_A_NOBLE = ["features/a.feature", "A", "noble", "lxd-vm"]
 UNIT_B_JAMMY = ["features/b.feature", "B", "jammy", "lxd-container"]
 AT = "2026-10-06T00:00:00Z"
+TOKEN = "C1token"
 
 FEATURE_A = """Feature: A feature
 
@@ -641,6 +644,18 @@ class TestExport:
 
         assert "already exists" in error
         assert output.read_text() == "keep"
+
+    def test_configured_secrets_are_redacted(self, finished, run, repo):
+        FileConfigStore(lambda: finished).write(
+            CheckoutConfig(behave={"contract_token": TOKEN})
+        )
+        (finished / "jobs" / "j1" / "stdout.log").write_text("attach " + TOKEN)
+
+        result = self.export(run, repo)
+
+        with tarfile.open(result["path"]) as archive:
+            log = archive.extractfile("1234567/jobs/j1/stdout.log").read()
+        assert log == b"attach <REDACTED:contract_token>"
 
     def test_an_unfinished_campaign_is_refused(self, run, repo):
         run(["campaign", "create", "--campaign-id", "1234567"])

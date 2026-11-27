@@ -517,8 +517,9 @@ class FakeBundleWriter:
         self.output = None
         self.top = None
         self.entries = {}
+        self.markers = None
 
-    def write(self, output, top, entries):
-        self.output, self.top = output, top
+    def write(self, output, top, entries, markers):
+        self.output, self.top, self.markers = output, top, markers
         self.entries = {entry.name: entry for entry in entries}
         return []

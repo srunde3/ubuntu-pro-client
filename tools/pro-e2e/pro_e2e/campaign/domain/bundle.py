@@ -24,7 +24,8 @@ JOBS_DIR = "jobs"
 AUDIT_DIR = "audit"
 
 
-# The campaign's own files, copied under ``audit/`` as stored.
+# The campaign's own files, copied under ``audit/`` as stored, secrets
+# redacted.
 AUDIT_FILES = (layout.CAMPAIGN_FILE_NAME, layout.CAMPAIGN_RECORDS_NAME)
 
 

@@ -87,3 +87,9 @@ Step 2. Each decision was reviewed by an independent agent before it was built.
 | DEC-38 | Job responses carry `outcome`, `reason`, `instances` and `failures`; `ok`, the behave counts, `ScenarioStatus` and `text` search go. An interruption's cause is `interruption`, so `reason` means one thing. The response item is `JobSummary`; `JobResult` is the file. | Every reader gets the same result, and one field name has one type. | DEC-26 |
 | DEC-39 | A campaign's `JobRunner.poll` returns the campaign's own typed `JobStatus`, which its adapter builds from the job service's response by field name. Finished records carry the unit's instances, and each failure names its instance. | One parse, at the adapter; the campaign's copies agree with the jobs copies in name and fields. | |
 | DEC-40 | `unit.unclassifiable` goes. `FinishedRecord.reason` means what `JobResult.reason` means, and every `error` is announced as `unit.errored` with its reason. A finished status the campaign cannot read is `error` with a reason that names it a fault in the tool. | One meaning per field; a watcher acts on both the same way, by looking at the job. | |
+
+## Exports carry no secrets
+
+| ID | Decision | Why | Source |
+| --- | --- | --- | --- |
+| DEC-42 | An export replaces every secret value set in the config, in every file it bundles, by `<REDACTED:option>`, the marker behave's own log redaction writes. The front-end reads the secrets and passes them to the service; the writer redacts each file as it adds it. Only exact values are matched. | A bundle is attached to a public bug, and a log can leak a secret that behave's redaction missed. Matching the log-side marker means a reader sees one shape for a removed secret. | |

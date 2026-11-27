@@ -11,6 +11,7 @@ from pro_e2e.jobs.domain.config import (
     behave_option_error,
     config_document,
     parse_config,
+    secret_options,
     shown_options,
 )
 from pro_e2e.jobs.domain.pools import DEFAULT_MAX_JOBS, Pool
@@ -73,3 +74,15 @@ def test_secrets_are_never_shown():
     shown = shown_options({"custom_ppa": PPA, "contract_token": TOKEN})
 
     assert shown == {"contract_token": SECRET_SHOWN, "custom_ppa": PPA}
+
+
+def test_only_set_secrets_are_kept():
+    secrets = secret_options(
+        {
+            "custom_ppa": PPA,
+            "contract_token": TOKEN,
+            "contract_token_legacy": "",
+        }
+    )
+
+    assert secrets == {"contract_token": TOKEN}
