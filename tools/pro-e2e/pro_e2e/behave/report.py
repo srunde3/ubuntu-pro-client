@@ -75,12 +75,20 @@ def _failures(instance: str, element: dict[str, Any]) -> list[Failure]:
                     instance=instance,
                     step=str(step.get("name", "")),
                     status=status,
-                    error_message=str(result.get("error_message", ""))[
+                    error_message=_error_message(result)[
                         :MAX_ERROR_MESSAGE_CHARS
                     ].strip(),
                 )
             )
     return failures
+
+
+def _error_message(result: dict[str, Any]) -> str:
+    """A step's error. behave's JSON report writes it as a list of lines."""
+    message = result.get("error_message", "")
+    if isinstance(message, list):
+        return "\n".join(str(line) for line in message)
+    return str(message)
 
 
 def observe(report: Path, log: Path) -> list[ObservedInstance] | None:

@@ -98,6 +98,11 @@ def test_backgrounds_are_not_runs(tmp_path):
     assert [o.name for o in observed] == [ROW]
 
 
+# behave's JSON report writes a step's error as a list of lines.
+ERROR_LINES = ["ASSERT FAILED: Expected release", "  bionic", "  got focal"]
+JOINED_ERROR = "ASSERT FAILED: Expected release\n  bionic\n  got focal"
+
+
 def test_failing_steps_are_the_failures(tmp_path):
     report, log = write(
         tmp_path,
@@ -108,7 +113,7 @@ def test_failing_steps_are_the_failures(tmp_path):
                 "failed",
                 [
                     step("it attaches", "passed"),
-                    step("it works", "failed", "boom"),
+                    step("it works", "failed", ERROR_LINES),
                 ],
             )
         ],
@@ -121,9 +126,32 @@ def test_failing_steps_are_the_failures(tmp_path):
             instance="{}:10".format(FEATURE),
             step="it works",
             status="failed",
-            error_message="boom",
+            error_message=JOINED_ERROR,
         ),
     )
+
+
+@pytest.mark.parametrize(
+    "error_message, expected",
+    [
+        pytest.param(ERROR_LINES, JOINED_ERROR, id="list-of-lines"),
+        pytest.param(JOINED_ERROR, JOINED_ERROR, id="one-string"),
+    ],
+)
+def test_a_failure_s_message_reads_as_lines(tmp_path, error_message, expected):
+    report, log = write(
+        tmp_path,
+        [
+            element(
+                ROW, 10, "failed", [step("it works", "failed", error_message)]
+            )
+        ],
+    )
+
+    (observed,) = observe(report, log)
+
+    (failure,) = observed.failures
+    assert failure.error_message == expected
 
 
 def test_skip_reasons_come_from_the_log_in_order(tmp_path):
