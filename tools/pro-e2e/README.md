@@ -228,13 +228,6 @@ The server reads these at startup:
   `.pro-e2e` in the server's checkout (`UBUNTU_PRO_CLIENT_REPO`, or the
   checkout it runs from). The `pro-e2e` command reads it too.
 
-Starting the server with any of `MCP_HOST`, `MCP_PORT`,
-`MCP_CAMPAIGN_POLL_TIMEOUT`, `MCP_STATE_DIR`, `MCP_MAX_LXD_JOBS`,
-`MCP_MAX_CLOUD_JOBS`, `MCP_MAX_WSL_JOBS`, `MCP_MAX_PARALLEL_JOBS`,
-`MCP_ALLOW_CLOUD_MACHINE_TYPES`, `MCP_TRANSPORT`, `PRO_BEHAVE_MCP_HOST`,
-`PRO_BEHAVE_MCP_PORT`, `PRO_BEHAVE_MCP_POLL_TIMEOUT` or
-`PRO_BEHAVE_STATE_DIR` set is an error that says what to use instead.
-
 The catalog tools (`list_features`, `describe_feature`, `list_dimensions`,
 `find_scenarios`), `run_job` and `create_campaign` accept a `repo_root`
 parameter:

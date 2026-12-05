@@ -1,7 +1,6 @@
 import pytest
 
 from pro_e2e.mcp.settings import (
-    REMOVED_ENV_VARS,
     ConfigError,
     Settings,
     ignored_behave_settings,
@@ -24,37 +23,6 @@ def test_behave_settings_in_the_environment_are_reported_as_ignored():
     assert ignored_behave_settings(environ) == [
         "UACLIENT_BEHAVE_CONTRACT_TOKEN"
     ]
-
-
-# For each variable the server no longer reads, words its error must name.
-REMOVED_GUIDANCE = {
-    "MCP_MAX_PARALLEL_JOBS": "max_jobs.lxd",
-    "MCP_MAX_LXD_JOBS": "max_jobs.lxd",
-    "MCP_MAX_CLOUD_JOBS": "max_jobs.cloud",
-    "MCP_MAX_WSL_JOBS": "max_jobs.wsl",
-    "MCP_ALLOW_CLOUD_MACHINE_TYPES": "max_jobs.cloud",
-    "MCP_TRANSPORT": "streamable HTTP",
-    "MCP_HOST": "PRO_E2E_MCP_HOST",
-    "MCP_PORT": "PRO_E2E_MCP_PORT",
-    "MCP_CAMPAIGN_POLL_TIMEOUT": "PRO_E2E_MCP_POLL_TIMEOUT",
-    "MCP_STATE_DIR": "PRO_E2E_STATE_DIR",
-    "PRO_BEHAVE_MCP_HOST": "PRO_E2E_MCP_HOST",
-    "PRO_BEHAVE_MCP_PORT": "PRO_E2E_MCP_PORT",
-    "PRO_BEHAVE_MCP_POLL_TIMEOUT": "PRO_E2E_MCP_POLL_TIMEOUT",
-    "PRO_BEHAVE_STATE_DIR": "PRO_E2E_STATE_DIR",
-}
-
-
-def test_every_removed_variable_has_guidance():
-    assert set(REMOVED_GUIDANCE) == set(REMOVED_ENV_VARS)
-
-
-@pytest.mark.parametrize("name, guidance", REMOVED_GUIDANCE.items())
-def test_a_removed_variable_stops_startup_with_guidance(name, guidance):
-    with pytest.raises(
-        ConfigError, match=f"{name} is no longer read.*{guidance}"
-    ):
-        load_settings({name: "1"})
 
 
 def test_load_settings_host_override():

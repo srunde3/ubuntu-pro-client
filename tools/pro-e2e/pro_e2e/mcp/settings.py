@@ -14,30 +14,6 @@ PORT_ENV_VAR = "PRO_E2E_MCP_PORT"
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 8000
 
-# What to do instead, for each variable the server no longer reads.
-REMOVED_ENV_VARS: dict[str, str] = {
-    "MCP_MAX_PARALLEL_JOBS": "use pro-e2e config set max_jobs.lxd N",
-    "MCP_MAX_LXD_JOBS": "use pro-e2e config set max_jobs.lxd N",
-    "MCP_MAX_CLOUD_JOBS": "use pro-e2e config set max_jobs.cloud N",
-    "MCP_MAX_WSL_JOBS": "use pro-e2e config set max_jobs.wsl N",
-    "MCP_ALLOW_CLOUD_MACHINE_TYPES": (
-        "use pro-e2e config set max_jobs.cloud N"
-    ),
-    "MCP_TRANSPORT": (
-        "the server always serves streamable HTTP on PRO_E2E_MCP_HOST "
-        "and PRO_E2E_MCP_PORT"
-    ),
-    "MCP_HOST": "use PRO_E2E_MCP_HOST",
-    "MCP_PORT": "use PRO_E2E_MCP_PORT",
-    "MCP_CAMPAIGN_POLL_TIMEOUT": "use PRO_E2E_MCP_POLL_TIMEOUT",
-    "MCP_STATE_DIR": "use PRO_E2E_STATE_DIR",
-    "PRO_BEHAVE_MCP_HOST": "use PRO_E2E_MCP_HOST",
-    "PRO_BEHAVE_MCP_PORT": "use PRO_E2E_MCP_PORT",
-    "PRO_BEHAVE_MCP_POLL_TIMEOUT": "use PRO_E2E_MCP_POLL_TIMEOUT",
-    "PRO_BEHAVE_STATE_DIR": "use PRO_E2E_STATE_DIR",
-}
-
-
 POLL_TIMEOUT_ENV_VAR = "PRO_E2E_MCP_POLL_TIMEOUT"
 
 
@@ -69,18 +45,11 @@ def load_settings(environ: Mapping[str, str]) -> Settings:
 
     Raises ConfigError if any value is present but unusable.
     """
-    _reject_removed(environ)
     return Settings(
         poll_timeout=_parse_poll_timeout(environ),
         host=environ.get(HOST_ENV_VAR, "").strip() or _DEFAULT_HOST,
         port=_parse_port(environ),
     )
-
-
-def _reject_removed(environ: Mapping[str, str]) -> None:
-    for name, instead in REMOVED_ENV_VARS.items():
-        if environ.get(name, "").strip():
-            raise ConfigError(f"{name} is no longer read: {instead}")
 
 
 def ignored_behave_settings(environ: Mapping[str, str]) -> list[str]:
