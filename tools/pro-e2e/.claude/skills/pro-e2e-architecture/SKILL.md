@@ -54,7 +54,7 @@ Small collaborators are passed as plain callables, not ports: the clock (`now_ut
 | A new server env var | `mcp/settings.py` (`Settings` and its parser) and the README's environment section |
 | A new path under the state directory | `jobs/domain/layout.py`, which names paths and reads no env vars. The caller resolves `PRO_E2E_STATE_DIR` and passes it in. |
 
-Register MCP tools with the local `@tool` decorator in `mcp/server.py`, never with `@mcp.tool`. It returns one compact JSON text block and publishes no output schema, which keeps results and the tool list small.
+Register MCP tools with the local `@tool` decorator in `mcp/server.py`, never with `@mcp.tool`. It returns one compact JSON text block and publishes no output schema, and the server lists input schemas without `title` annotations, which keeps results and the tool list small.
 
 ## State on disk
 
@@ -88,7 +88,11 @@ Only facts are written (the plan, intents, retries, attempts and their outcomes,
 
 ## Surface rules
 
-- Shape the service and CLI first: what a response carries, and how many calls a task takes. Tune MCP defaults, limits and schema size separately. Token cost justifies only the tuning.
+- Shape the service and CLI first: what a response carries, and how many calls a task takes. Tune MCP defaults, limits and schema size separately, with constants of MCP's own where it differs from the CLI. Token cost justifies only the tuning.
+- A read whose items have two natural sizes answers briefly by default; `full` (`--full`) adds the rest. A brief item carries what the next decision needs, nothing the caller sent or can derive. A full item is a subclass of the brief one, in a union, so each serialises by its own class (DEC-51).
+- No response names a path in the state directory: a job's contents are read by job id (DEC-52). The checkout a job ran in and an export bundle's path are the exceptions.
+- A failure's `message` is whole wherever it is stored first; every bounded copy or view marks a cut with `truncated` and a marker naming the command that shows the rest (DEC-38).
+- A tool description says what the tool is for, the facts an agent cannot work out from the tools, and where to go next. It does not restate the response shape.
 - One name per command: the MCP tool, the CLI command and the service method say the same thing (`run_job`, `job run`, `JobService.run_job`). Parameters use the glossary's terms: `feature`, `scenario`, `release`, `machine_type`.
 - Reuse the existing taxonomy. A combo is `{release, machine_type}`, and a unit is a scenario on one combo. Do not invent notation such as `release/machine_type` strings.
 - Every list that grows takes a `limit`, and reports `total` and `truncated` (plus `limit_clamped` when the limit was capped).
