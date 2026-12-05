@@ -423,7 +423,8 @@ def find_scenarios(
         "running when the pool had a free lane, else queued with "
         "queue_position (1 is next); a queued job starts by itself when a "
         "lane frees. A pool whose max jobs is 0 is disabled (cloud is by "
-        "default). install_from controls where ubuntu-pro-client is "
+        "default); only the user changes the checkout's max jobs. "
+        "install_from controls where ubuntu-pro-client is "
         "installed from (defaults to 'local'; set to 'proposed' to test "
         "the -proposed pocket). Call wait_for_job to wait "
         "for it."
@@ -564,7 +565,11 @@ def job_results(
         "interruption killed or died (its process "
         "died: a crash or a reboot); or, if the wait runs out first, the "
         "job as it stands (queued or running) with timed_out true; call "
-        "it again to keep waiting."
+        "it again to keep waiting. An interrupted job did not fail and "
+        "established nothing: run it again. A skipped instance usually "
+        "needs a config option the checkout lacks: describe_feature's "
+        "requires_config names a scenario's options, and only the user "
+        "sets them, with pro-e2e config set behave.<option>."
     )
 )
 def wait_for_job(
@@ -691,7 +696,8 @@ def job_artifacts(job_id: JobId) -> ArtifactsResponse:
         "scope can be confirmed before any test runs. max_jobs sets how "
         "many of its jobs may be in flight at once in each pool the units "
         "draw on (lxd, cloud, wsl); a pool left out gets 1, and none may "
-        "exceed the checkout's max jobs for that pool."
+        "exceed the checkout's max jobs for that pool, which only the user "
+        "changes."
     )
 )
 def create_campaign(
@@ -875,7 +881,8 @@ def unit_history(
     description=(
         "Run or pause a campaign. A campaign's state is its intent (what "
         "was last asked: never_run, run or hold) plus its progress (how "
-        "much work is left). Any number of campaigns may run at once.\n"
+        "much work is left). Any number of campaigns may run at once, "
+        "sharing lanes with each other and with one-off jobs.\n"
         "  run    intent -> run, from any state. Queues up to the "
         "campaign's max_jobs at once; the server records each outcome and "
         "queues the next unit on its own, with no further calls: running "
@@ -926,7 +933,11 @@ def control_campaign(
         "actionable preset; pass ['*'] for everything, or exact kinds and "
         "families (campaign.*, job.*, unit.*, anomaly.*). A unit.failed "
         "event carries the failing steps, so a failure can be judged "
-        "without fetching the job's report."
+        "without fetching the job's report. A unit.skipped usually means "
+        "the checkout's config lacks an option in the scenario's "
+        "requires_config (describe_feature), which only the user sets. A "
+        "unit.errored whose reason says the campaign could not read the "
+        "job's status is a fault in this tool: report it, do not retry it."
     )
 )
 def await_campaign_events(
