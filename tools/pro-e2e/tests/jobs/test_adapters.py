@@ -1,9 +1,12 @@
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -402,6 +405,75 @@ def _result(tmp_path, job_id):
     return store.read_result(job_id)
 
 
+# Stands in for behave, which takes SIGINT as KeyboardInterrupt and still
+# runs its cleanup, while any other signal, SIGTERM included, ends it at
+# once. Its cleanup takes the seconds it is given and leaves a marker; a
+# second SIGINT during it cuts it short, as it would behave's.
+STAND_IN_FOR_BEHAVE = """\
+import sys, time
+from pathlib import Path
+
+started, cleaning, cleaned = (Path(arg) for arg in sys.argv[1:4])
+started.touch()
+try:
+    time.sleep(60)
+except KeyboardInterrupt:
+    cleaning.touch()
+    time.sleep(float(sys.argv[4]))
+    cleaned.touch()
+    sys.exit(1)
+"""
+
+# behave's exit status after an aborted run.
+ABORTED = 1
+
+# Long enough for a second SIGINT to land during cleanup: uv waits 200 ms
+# before it passes one on.
+CLEANUP_SECONDS = 0.5
+
+
+class Markers(NamedTuple):
+    """What the stand-in for behave leaves as it goes."""
+
+    started: Path
+    cleaning: Path
+    cleaned: Path
+
+
+def _stand_in_for_behave(tmp_path, cleanup_seconds=0.0):
+    markers = Markers(
+        started=tmp_path / "started",
+        cleaning=tmp_path / "cleaning",
+        cleaned=tmp_path / "cleaned",
+    )
+    command = [
+        sys.executable,
+        "-c",
+        STAND_IN_FOR_BEHAVE,
+        *(str(marker) for marker in markers),
+        str(cleanup_seconds),
+    ]
+    return markers, command
+
+
+def _under_uv(command):
+    """``command`` run as a job runs behave: under ``uv run``, with nothing
+    to install."""
+    uv = os.environ.get("UV") or shutil.which("uv")
+    assert uv is not None, "jobs run under uv, which is not on PATH"
+    return [
+        uv,
+        "run",
+        "--no-project",
+        "--no-cache",
+        "--offline",
+        "--python",
+        sys.executable,
+        "--",
+        *command,
+    ]
+
+
 class TestFileLanePool:
     def test_each_lane_is_taken_once(self, lanes):
         first = lanes.take(Pool.LXD, 2)
@@ -578,6 +650,52 @@ class TestJobProcessLauncher:
         assert _eventually(lambda: _result(tmp_path, "job") is not None)
         result = _result(tmp_path, "job")
         assert (result.killed, result.outcome) == (True, None)
+
+    def test_a_kill_lets_the_command_clean_up_before_the_job_ends(
+        self, tmp_path, lanes, launcher
+    ):
+        markers, command = _stand_in_for_behave(tmp_path)
+        _launch(tmp_path, lanes, launcher, "job", command)
+        assert _eventually(markers.started.exists)
+
+        launcher.kill("job")
+
+        assert _eventually(lambda: _result(tmp_path, "job") is not None)
+        assert markers.cleaned.exists()
+        result = _result(tmp_path, "job")
+        assert (result.killed, result.outcome, result.returncode) == (
+            True,
+            None,
+            ABORTED,
+        )
+
+    def test_a_kill_under_uv_interrupts_the_command_once(
+        self, tmp_path, lanes, launcher
+    ):
+        markers, command = _stand_in_for_behave(tmp_path, CLEANUP_SECONDS)
+        _launch(tmp_path, lanes, launcher, "job", _under_uv(command))
+        assert _eventually(markers.started.exists)
+
+        launcher.kill("job")
+
+        assert _eventually(lambda: _result(tmp_path, "job") is not None)
+        assert markers.cleaned.exists()
+        result = _result(tmp_path, "job")
+        assert (result.killed, result.returncode) == (True, ABORTED)
+
+    def test_a_second_kill_does_not_cut_the_cleanup_short(
+        self, tmp_path, lanes, launcher
+    ):
+        markers, command = _stand_in_for_behave(tmp_path, CLEANUP_SECONDS)
+        _launch(tmp_path, lanes, launcher, "job", command)
+        assert _eventually(markers.started.exists)
+        launcher.kill("job")
+        assert _eventually(markers.cleaning.exists)
+
+        launcher.kill("job")
+
+        assert _eventually(lambda: _result(tmp_path, "job") is not None)
+        assert markers.cleaned.exists()
 
     def test_a_kill_reaches_every_process_the_job_started(
         self, tmp_path, lanes, launcher

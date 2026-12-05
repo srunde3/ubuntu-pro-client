@@ -2,10 +2,14 @@
 
 import json
 import signal
+import sys
+import threading
+import time
 
 from pro_e2e.behave.framework import BehaveFramework
 from pro_e2e.job_process import JobProcess
 from pro_e2e.jobs.adapters import LocalJobResultStore
+from pro_e2e.jobs.domain.jobs import Stopping
 from pro_e2e.jobs.domain.results import ObservedInstance
 from pro_e2e.jobs.messages import Instance, InstanceStatus, JobRequest, Outcome
 from tests.conftest import FakeFramework
@@ -117,3 +121,95 @@ def test_a_command_that_cannot_start_is_an_error_result(tmp_path):
         None,
         f"Could not start: [Errno 2] No such file or directory: '{missing}'",
     )
+
+
+# A command that cannot be stopped politely: it ignores SIGINT.
+IGNORES_SIGINT = """\
+import signal, sys, time
+from pathlib import Path
+
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+Path(sys.argv[1]).touch()
+time.sleep(10)
+"""
+
+# Records the signal it is asked to stop with, then exits.
+RECORDS_ITS_SIGNAL = """\
+import signal, sys, time
+from pathlib import Path
+
+started, received = Path(sys.argv[1]), Path(sys.argv[2])
+
+def record(signum, frame):
+    received.write_text(signal.Signals(signum).name)
+    sys.exit(0)
+
+for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGUSR1):
+    signal.signal(signum, record)
+started.touch()
+time.sleep(10)
+"""
+
+SHORT_GRACE_SECONDS = 0.2
+# Longer than any command here runs: the grace period never ends.
+UNREACHED_GRACE_SECONDS = 60.0
+
+
+def kill_once_started(process, started):
+    """Kill ``process`` from another thread once its command has started,
+    as the job process's SIGTERM handler does while it waits."""
+
+    def kill():
+        deadline = time.monotonic() + 10
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        process.kill(signal.SIGTERM, None)
+
+    killer = threading.Thread(target=kill)
+    killer.start()
+    return killer
+
+
+def test_a_command_still_running_after_the_grace_period_is_killed(tmp_path):
+    job_dir, store = queued(tmp_path)
+    stopping = Stopping(
+        signal=signal.SIGINT, grace_seconds=SHORT_GRACE_SECONDS
+    )
+    process = JobProcess(job_dir, FakeFramework(stopping=stopping))
+    started = tmp_path / "started"
+    killer = kill_once_started(process, started)
+
+    process.run([sys.executable, "-c", IGNORES_SIGINT, str(started)])
+
+    killer.join()
+    result = store.read_result(JOB_ID)
+    assert (result.killed, result.outcome, result.returncode) == (
+        True,
+        None,
+        -signal.SIGKILL,
+    )
+
+
+def test_a_command_is_asked_to_stop_with_the_framework_s_signal(tmp_path):
+    job_dir, store = queued(tmp_path)
+    # Not a signal a job process would choose on its own.
+    stopping = Stopping(
+        signal=signal.SIGUSR1, grace_seconds=UNREACHED_GRACE_SECONDS
+    )
+    process = JobProcess(job_dir, FakeFramework(stopping=stopping))
+    started, received = tmp_path / "started", tmp_path / "received"
+    killer = kill_once_started(process, started)
+
+    process.run(
+        [
+            sys.executable,
+            "-c",
+            RECORDS_ITS_SIGNAL,
+            str(started),
+            str(received),
+        ]
+    )
+
+    killer.join()
+    assert received.read_text() == "SIGUSR1"
+    assert store.read_result(JOB_ID).killed is True

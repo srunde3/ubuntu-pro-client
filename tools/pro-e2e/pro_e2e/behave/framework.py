@@ -4,12 +4,12 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from pro_e2e.behave import parser
-from pro_e2e.behave.command import build_command
+from pro_e2e.behave.command import STOPPING, build_command
 from pro_e2e.behave.environment import job_environment
 from pro_e2e.behave.logs import digest_log
 from pro_e2e.behave.report import observe
 from pro_e2e.jobs.domain import catalog
-from pro_e2e.jobs.domain.jobs import Invocation, Unit
+from pro_e2e.jobs.domain.jobs import Invocation, Stopping, Unit
 from pro_e2e.jobs.domain.logs import LogDigest
 from pro_e2e.jobs.domain.results import ObservedInstance
 from pro_e2e.jobs.messages import Instance
@@ -103,6 +103,9 @@ class BehaveFramework:
         install_from: str,
     ) -> dict[str, str]:
         return job_environment(inherited, options, install_from)
+
+    def stopping(self) -> Stopping:
+        return STOPPING
 
     def observe(
         self, report: Path, log: Path

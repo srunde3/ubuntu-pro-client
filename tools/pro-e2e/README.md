@@ -47,6 +47,7 @@ other.
   - Without: `lines` lines from `start`, or the last `lines` when `start` is 0.
   - `truncated` says the `lines` budget cut something.
 - `kill_job` -- kills a queued or running job, whichever process started it. The job ends `interrupted` with `interruption` `killed`, never as a failure; `killed` is false when there was nothing to stop.
+  - It returns once the kill is sent. A running job's behave is interrupted and runs its cleanup, which deletes the machines it made, so the job stays `running` until that ends, for up to 5 minutes; see [How a job runs](#how-a-job-runs).
 
 A filter value nothing has is rejected rather than answered with an empty
 list, and the error names the tool that lists the valid values:
@@ -362,11 +363,19 @@ A job that cannot be started at all finishes at once, `outcome: error`,
 with the reason in `reason`, such as `Could not start: [Errno 2] No such
 file or directory: 'uv'` when `uv` is not on the `PATH` of whatever started
 it. uv gets a parent-death signal, so it cannot outlive its job process. `kill_job` on a queued job records it as killed before it
-starts. On a running job it sends SIGTERM to the job process, which passes
-it to the process group of uv and behave and waits for it, so pycloudlib can
-delete what it made; the result is recorded with `killed: true`. A SIGTERM
-that arrives after uv exits is ignored, so it cannot stop the result being written. A hard kill or a reboot can
-leave an instance behind: cleaning those up is pycloudlib's business, not
+starts. On a running job it signals the job process, which sends SIGINT to
+uv alone and waits. uv passes it on to behave once, and behave aborts the
+run and still runs its after hooks and context cleanups, which delete the
+machines the scenario made. A second kill adds nothing: another SIGINT
+would cut that cleanup short. If uv is still running 5 minutes after the
+SIGINT, its whole process group is killed with SIGKILL; once uv exits,
+whatever is left of its group is killed too. The result is recorded with
+`killed: true`. A kill that arrives after uv exits is ignored, so it cannot
+stop the result being written. An instance can still be left behind by a
+kill while the machine step is setting it up (it registers the instance's
+cleanup only when setup ends), by cleanup still going after 5 minutes, by
+a crashed job process (its parent-death signal, SIGTERM, ends uv and behave
+at once), or by a reboot: cleaning those up is pycloudlib's business, not
 this tool's.
 
 ## A job's result

@@ -1060,9 +1060,11 @@ def export_campaign(campaign_id: CampaignIdArg) -> ExportCampaignResponse:
 @tool(
     description=(
         "Kill a queued or running job, whichever process started it, such "
-        "as one that hung. behave is stopped and cleans up; the job ends "
-        "interrupted, never failed, and a running campaign queues its unit "
-        "again. killed is false when there was nothing to stop."
+        "as one that hung. Returns at once; behave is interrupted and runs "
+        "its cleanup, deleting the machines it made, so the job stays "
+        "running for up to 5 minutes. It ends interrupted, never failed, "
+        "and a running campaign queues its unit again. killed is false when "
+        "there was nothing to stop."
     )
 )
 def kill_job(job_id: JobId) -> KillJobResponse:

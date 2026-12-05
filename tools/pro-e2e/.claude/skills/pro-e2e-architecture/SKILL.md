@@ -8,7 +8,7 @@ description: Architecture and design rules for tools/pro-e2e, which runs ubuntu-
 `tools/pro-e2e` is a standalone `uv` project for Python 3.10 and later. The root repository's Python 3.5 rule does not apply here. It ships one package, `pro_e2e`, in six parts:
 
 - `jobs/` is the job service: the catalog, and scenarios run as queued jobs. It knows no test framework.
-- `behave/` is the test framework's adapter: the feature-file parser, the command and environment a job runs with, and reading a job's report and log. It implements `jobs`' `Framework` port.
+- `behave/` is the test framework's adapter: the feature-file parser, the command and environment a job runs with, how a running job is stopped so it cleans up, and reading a job's report and log. It implements `jobs`' `Framework` port.
 - `campaign/` keeps the durable record of a campaign and queues its jobs through the job service.
 - `job_process.py` is the process each job runs under.
 - `mcp/` is the MCP server: `server.py` and its own `settings.py`.
@@ -44,7 +44,7 @@ Small collaborators are passed as plain callables, not ports: the clock (`now_ut
 | Change | Put it in |
 | --- | --- |
 | A rule about units, attempts, campaign states, scheduling or classification | the module for that concern in the part's `domain/` |
-| Anything about how behave reads, runs or reports a scenario (Gherkin, the command, `UACLIENT_BEHAVE_*`, the JSON report, the plain-formatter log) | `behave/`, reached through the `Framework` port |
+| Anything about how behave reads, runs, stops or reports a scenario (Gherkin, the command, `UACLIENT_BEHAVE_*`, the stop signal and grace period, the JSON report, the plain-formatter log) | `behave/`, reached through the `Framework` port |
 | How a result is shown to a caller or written for a reviewer | the part's views |
 | A new kind of external interaction | a `Protocol` in `ports.py`, an adapter in `adapters.py`, and a fake for tests |
 | What a tool or command does | the service method |
@@ -84,7 +84,7 @@ Only facts are written (the plan, intents, retries, attempts and their outcomes,
 - Nothing long-lived drives jobs. `JobService.reconcile` starts queued jobs on free lanes, under `reconcile.lock`, from files alone. It runs after every tool call (in the `@tool` decorator), every 5 s in the server, after every CLI command, and in a job's own process after it records its result and lets go of its lane.
 - Campaigns have no driver either. `CampaignService.reconcile` brings every campaign up to date -- records ended jobs, queues queueable units up to each campaign's max jobs -- and then reconciles the job queue, all under one hold of `reconcile.lock`. The server and the CLI run it; the job process runs only `JobService.reconcile`, because the job layer knows nothing of campaigns. Any number of campaigns run at once.
 - `mcp/server.py` holds one `JobService` and one `JsonlCampaignStore`, shared so a reader waiting for events is woken by this process's appends. `CampaignService` is built per call, with `campaign_jobs()` as its job runner. Nothing about a job or a campaign is held in memory.
-- Each job runs under `pro_e2e/job_process.py`, in its own session. The job process holds the job's lane lock (`lanes/<pool>/<n>.lock`) and `jobs/<id>/job.lock` for its whole life, runs behave under `uv run` (DEC-55) as a child with a parent-death signal and stdin from `/dev/null`, and when it exits decides the unit's result through the `Framework` port and the rules in `jobs/domain/results.py`, and writes `result.json`. A job's state is read off those files and locks, from any process: a killed job is interrupted, never failed. `kill_job` sends SIGTERM to the job process, which passes it to the process group of uv and behave. It first leaves `jobs/<id>/kill` for a job process still starting; a queued job gets a `result.json` marked killed and never starts.
+- Each job runs under `pro_e2e/job_process.py`, in its own session. The job process holds the job's lane lock (`lanes/<pool>/<n>.lock`) and `jobs/<id>/job.lock` for its whole life, runs behave under `uv run` (DEC-55) as a child with a parent-death signal and stdin from `/dev/null`, and when it exits decides the unit's result through the `Framework` port and the rules in `jobs/domain/results.py`, and writes `result.json`. A job's state is read off those files and locks, from any process: a killed job is interrupted, never failed. `kill_job` sends SIGTERM to the job process and returns. The job process asks its child to stop with the `Framework` port's stop signal, once (SIGINT to uv alone, which passes it to behave once, so behave runs its after hooks and cleanups and deletes its machines), and keeps waiting; after the framework's grace period (5 minutes for behave) it kills the child's whole process group, and once the child exits it kills whatever is left of the group (DEC-44). It first leaves `jobs/<id>/kill` for a job process still starting; a queued job gets a `result.json` marked killed and never starts.
 
 ## Surface rules
 

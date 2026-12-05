@@ -33,6 +33,16 @@ class Invocation:
     instances: list[Instance] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Stopping:
+    """How a test framework's run is stopped so that its own cleanup runs:
+    the number of the signal its command takes as a request to stop, and
+    how long that cleanup may take before the run is killed outright."""
+
+    signal: int
+    grace_seconds: float
+
+
 class InstallFrom(str, Enum):
     """Subset of features/util.py's InstallationSource exposed here.
 

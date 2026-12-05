@@ -626,8 +626,9 @@ class JobService:
         """Stop a queued or running job, from any process.
 
         A queued job is recorded as killed before it starts. A running
-        job's process passes the kill to its command and waits for it, so the
-        job ends and records itself killed. Either way it is interrupted.
+        job's process asks its command to stop and waits for the framework's
+        cleanup, so the job ends later and records itself killed. Either way
+        it is interrupted.
         """
         results = self._known(job_id)
         if self._state(job_id, results) == JobState.QUEUED:

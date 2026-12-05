@@ -2,6 +2,7 @@
 """
 
 import json
+import signal
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from pro_e2e.jobs.adapters import (
 from pro_e2e.jobs.domain import layout
 from pro_e2e.jobs.domain.catalog import Catalog
 from pro_e2e.jobs.domain.config import CheckoutConfig
-from pro_e2e.jobs.domain.jobs import Invocation
+from pro_e2e.jobs.domain.jobs import Invocation, Stopping
 from pro_e2e.jobs.domain.logs import LogDigest
 from pro_e2e.jobs.domain.pools import DEFAULT_MAX_JOBS
 from pro_e2e.jobs.domain.results import killed_result
@@ -220,14 +221,19 @@ class FakeJobLauncher:
             lease.release()
 
 
+# How a fake framework's run is stopped, unless a test says otherwise. The
+# grace is long enough that no command in a test reaches it by accident.
+FAKE_STOPPING = Stopping(signal=signal.SIGINT, grace_seconds=60.0)
+
+
 class FakeFramework:
     """A ``Framework`` whose catalog and observations are scripted.
 
     ``catalog`` and ``unreadable`` are the features and unreadable files
     ``catalog`` returns. ``invocation`` raises ``invocation_error`` when one
-    is given. ``observed`` is what ``observe`` returns; ``observe`` raises
-    ``error`` when one is given, and calls ``on_observe`` first when one is
-    given.
+    is given. ``stopping`` is what ``stopping`` returns. ``observed`` is
+    what ``observe`` returns; ``observe`` raises ``error`` when one is
+    given, and calls ``on_observe`` first when one is given.
     """
 
     def __init__(
@@ -236,6 +242,7 @@ class FakeFramework:
         catalog=(),
         unreadable=(),
         invocation_error=None,
+        stopping=FAKE_STOPPING,
         observed=None,
         error=None,
         on_observe=None,
@@ -243,6 +250,7 @@ class FakeFramework:
         self._catalog = list(catalog)
         self._unreadable = list(unreadable)
         self.invocation_error = invocation_error
+        self._stopping = stopping
         self.observed = observed
         self.error = error
         self.on_observe = on_observe
@@ -259,6 +267,9 @@ class FakeFramework:
 
     def environment(self, inherited, options, install_from):
         return dict(inherited)
+
+    def stopping(self):
+        return self._stopping
 
     def observe(self, report, log):
         if self.on_observe is not None:

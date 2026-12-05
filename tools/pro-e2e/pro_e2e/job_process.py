@@ -15,10 +15,14 @@ child gets a parent-death signal, so it cannot outlive this process. Taken
 together: a job lock that is free with no ``result.json`` means exactly
 that the job died without finishing.
 
-SIGTERM is how a job is killed: it is passed to the child's process group,
-and this process keeps waiting, so pycloudlib can clean up what it made. A
-SIGTERM after the child exits is ignored, so it cannot stop the result
-being written.
+SIGTERM is how a job is killed. This process asks the child to stop with
+the framework's stop signal, once, sent to the child alone so that a
+wrapper such as uv passes it on exactly once, and keeps waiting, so the
+framework's cleanup deletes the machines it made. If the child is still
+running when the framework's grace period is over, its whole process group
+is killed outright; when it exits, whatever is left of the group is
+killed. A kill after the child exits is ignored, so it cannot stop the
+result being written.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -70,12 +75,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def _die_with(parent: int) -> None:
-    """In the child, before exec: take SIGTERM when ``parent`` dies.
+def _prepare_child(parent: int, stop: int) -> None:
+    """In the child, before exec: take SIGTERM when ``parent`` dies, and
+    take ``stop`` with its default action, whatever this process does.
 
-    The parent may already be gone by the time the request is made, in
-    which case it would never fire, so that is checked afterwards.
+    The parent's death is a crash, after which nothing could kill a child
+    that ignored a polite signal, so it ends the child outright. The parent
+    may already be gone by the time the request is made, in which case it
+    would never fire, so that is checked afterwards.
     """
+    signal.signal(stop, signal.SIG_DFL)
     ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
     if os.getppid() != parent:
         os._exit(1)
@@ -87,19 +96,39 @@ class JobProcess:
         self._store = LocalJobResultStore(job_dir.parent)
         self._job_id = job_dir.name
         self._framework = framework
+        self._stopping = framework.stopping()
         self._child: subprocess.Popen | None = None
         self.killed = False
         # Set once the command has exited: a kill after that changes nothing.
         self._ended = False
+        # Set once the child has been asked to stop: it kills the child's
+        # group when the grace period is over.
+        self._deadline: threading.Timer | None = None
 
     def kill(self, signum: int, frame: FrameType | None) -> None:
-        """Pass a kill on to the child's group, and keep waiting for it."""
+        """Ask the child to stop, and keep waiting for it."""
         if self._ended:
             return
         self.killed = True
+        self._stop()
+
+    def _stop(self) -> None:
+        """Ask the child to stop, once: a second request could cut its
+        cleanup short. Kill its group if it is still running when the grace
+        period is over."""
+        if self._child is None or self._deadline is not None:
+            return
+        self._child.send_signal(self._stopping.signal)
+        self._deadline = threading.Timer(
+            self._stopping.grace_seconds, self._kill_group
+        )
+        self._deadline.daemon = True
+        self._deadline.start()
+
+    def _kill_group(self) -> None:
         if self._child is not None:
             try:
-                os.killpg(self._child.pid, signal.SIGTERM)
+                os.killpg(self._child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
 
@@ -123,22 +152,27 @@ class JobProcess:
                         )
                     )
                     return
+                stop = self._stopping.signal
                 self._child = subprocess.Popen(
                     list(command),
                     stdin=subprocess.DEVNULL,
                     stdout=log,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
-                    preexec_fn=lambda: _die_with(parent),
+                    preexec_fn=lambda: _prepare_child(parent, stop),
                 )
                 if self.killed:
-                    self.kill(signal.SIGTERM, None)
+                    self._stop()
                 returncode = self._child.wait()
         except OSError as error:
             self._ended = True
             self._write(start_failure(_now(), f"Could not start: {error}"))
             return
         self._ended = True
+        if self._deadline is not None:
+            self._deadline.cancel()
+            # Nothing the killed job started outlives it.
+            self._kill_group()
         self._write(self._result(returncode))
 
     def _result(self, returncode: int) -> JobResult:

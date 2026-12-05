@@ -17,7 +17,7 @@ from typing import (
 
 from pro_e2e.jobs.domain.catalog import Catalog, UnreadableFeature
 from pro_e2e.jobs.domain.config import CheckoutConfig
-from pro_e2e.jobs.domain.jobs import Invocation, Unit
+from pro_e2e.jobs.domain.jobs import Invocation, Stopping, Unit
 from pro_e2e.jobs.domain.logs import LogDigest
 from pro_e2e.jobs.domain.pools import Pool
 from pro_e2e.jobs.domain.results import ObservedInstance
@@ -132,8 +132,9 @@ class ConfigStore(Protocol):
 class Framework(Protocol):
     """The test framework that runs the scenarios.
 
-    Three seams: the catalog (what the checkout has), invocation (how one
-    unit runs) and interpretation (what a job's files say).
+    Four seams: the catalog (what the checkout has), invocation (how one
+    unit runs), stopping (how a running unit is stopped so it cleans up) and
+    interpretation (what a job's files say).
     """
 
     def catalog(self, repo_root: Path) -> Catalog:
@@ -158,6 +159,11 @@ class Framework(Protocol):
     ) -> dict[str, str]:
         """The environment a job runs with, from the checkout's run options.
         Called at launch, since the options hold secrets."""
+        ...
+
+    def stopping(self) -> Stopping:
+        """How a job's command is asked to stop so that the framework's own
+        cleanup runs, such as deleting the machines a scenario made."""
         ...
 
     def observe(

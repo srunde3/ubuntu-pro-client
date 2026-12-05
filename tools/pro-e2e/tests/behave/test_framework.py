@@ -1,12 +1,14 @@
 """behave as the test framework: the catalog it reads, mapped for the tool."""
 
+import signal
+
 import pytest
 
 from pro_e2e.behave import parser
 from pro_e2e.behave.command import build_command
 from pro_e2e.behave.framework import BehaveFramework, to_feature
 from pro_e2e.jobs.domain import catalog
-from pro_e2e.jobs.domain.jobs import Unit
+from pro_e2e.jobs.domain.jobs import Stopping, Unit
 from pro_e2e.jobs.messages import Instance
 from pro_e2e.jobs.ports import FeatureParseError
 
@@ -143,3 +145,16 @@ def test_the_invocation_names_the_unit_s_own_instances(tmp_path):
         )
     ]
     assert invocation.command == build_command(unit, tmp_path / "report.json")
+
+
+FIVE_MINUTES = 300.0
+
+
+def test_behave_is_interrupted_and_given_time_to_clean_up():
+    stopping = BehaveFramework().stopping()
+
+    # KeyboardInterrupt is how behave aborts a run and still runs its after
+    # hooks and cleanups.
+    assert stopping == Stopping(
+        signal=signal.SIGINT, grace_seconds=FIVE_MINUTES
+    )

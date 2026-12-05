@@ -43,14 +43,15 @@ flowchart LR
 | reconcile | One pass that brings jobs and campaigns up to date from their files. |
 | state directory | Where one server keeps every job, campaign and lane, `.pro-e2e/` by default. |
 
-## Behave plugs in at three seams
+## Behave plugs in at four seams
 
-The framework takes part at three seams, and each answers one question for the rest of the tool:
+The framework takes part at four seams, and each answers one question for the rest of the tool:
 
 | Seam | Answers |
 | --- | --- |
 | catalog | Which features, scenarios and combos does this checkout have? |
 | invocation | Which command, environment and instances run this unit? |
+| stopping | Which signal asks a running unit to stop and clean up, and how long may its cleanup take? |
 | interpretation | What did the job establish, and where in its log did it fail? |
 
 ## Each framework fills the domain in its own terms

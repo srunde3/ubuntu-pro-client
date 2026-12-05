@@ -2,8 +2,9 @@
 
 import re
 from pathlib import Path
+from signal import Signals
 
-from pro_e2e.jobs.domain.jobs import Unit
+from pro_e2e.jobs.domain.jobs import Stopping, Unit
 
 # behave's dependencies. uv installs them into an environment in its own
 # cache, which it never changes in place, so jobs side by side share it.
@@ -12,6 +13,15 @@ REQUIREMENTS = Path(__file__).with_name("requirements.txt")
 # The host's interpreter. A path, because uv takes a name such as
 # ``python3`` to mean a uv-managed Python or the active virtualenv first.
 PYTHON = "/usr/bin/python3"
+
+# behave takes SIGINT as KeyboardInterrupt: it marks the run aborted and
+# still runs the after hooks and the context cleanups, which delete the
+# machines a scenario made. uv, with no terminal on its stdin, passes a
+# SIGINT it receives on to behave once. The grace covers the slowest
+# cleanup the hooks do (collecting logs, then waiting for the WSL host VM
+# to shut down) with room to spare: a run still going after it is killed,
+# and only then can a machine be left behind.
+STOPPING = Stopping(signal=Signals.SIGINT, grace_seconds=300.0)
 
 
 def exact_name_pattern(scenario: str) -> str:
