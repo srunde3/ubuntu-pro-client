@@ -7,12 +7,15 @@ the test reconciles every half second, as the MCP server's timer does, which
 records outcomes and queues the campaign's next units.
 
 ``features/_version.feature``'s attached-version scenario is used because it
-is cheap without a contract token: it carries ``@uses.config.contract_token``,
-so without that config it skips in ``before_scenario``, before any machine is
-provisioned. A skip is a perfectly good outcome here -- what is under test
-is the scheduling, not the scenario.
+is short and expected to pass: it attaches a real machine with the contract
+token and checks the version. Every unit must pass. The scenario needs a
+contract token (``@uses.config.contract_token``), so these tests skip when
+behave has none, from ``UACLIENT_BEHAVE_CONTRACT_TOKEN`` or
+``~/.config/protest.yaml``, the two places behave reads it from.
 """
 
+import os
+import re
 import time
 from pathlib import Path
 
@@ -46,7 +49,23 @@ CAMPAIGN_ID = "e2e-concurrency"
 CAMPAIGN_TIMEOUT_SECONDS = 1800
 SAMPLE_INTERVAL_SECONDS = 0.5
 
-TERMINAL_STATES = {"passed", "failed", "skipped", "error"}
+# Where behave reads its settings from, besides its environment variables.
+BEHAVE_CONFIG_FILE = Path("~/.config/protest.yaml").expanduser()
+
+
+def _contract_token_configured():
+    if os.environ.get("UACLIENT_BEHAVE_CONTRACT_TOKEN"):
+        return True
+    if not BEHAVE_CONFIG_FILE.is_file():
+        return False
+    text = BEHAVE_CONFIG_FILE.read_text(encoding="utf-8")
+    return re.search(r"^\s*contract_token\s*:\s*\S", text, re.M) is not None
+
+
+needs_contract_token = pytest.mark.skipif(
+    not _contract_token_configured(),
+    reason="the scenario attaches, so behave needs a contract token",
+)
 
 
 def campaigns_over(service, store):
@@ -90,6 +109,7 @@ def _most_at_once(spans):
 
 @pytest.mark.e2e
 @pytest.mark.long_running
+@needs_contract_token
 def test_a_campaign_runs_its_jobs_side_by_side(monkeypatch, tmp_path):
     repo_root = Path(__file__).resolve().parents[4]
     monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo_root))
@@ -123,10 +143,7 @@ def test_a_campaign_runs_its_jobs_side_by_side(monkeypatch, tmp_path):
     records = store.read_records(CAMPAIGN_ID)
     statuses = reduce_units(records)
     states = {s.unit.release: s.state for s in statuses}
-    assert set(states) == set(RELEASES)
-    assert all(state in TERMINAL_STATES for state in states.values()), states
-    # Each real report was read and decided: none established nothing.
-    assert "error" not in states.values(), states
+    assert states == {release: UnitState.PASSED for release in RELEASES}
 
     # Each unit was attempted exactly once, and that attempt finished.
     for status in statuses:
@@ -167,6 +184,7 @@ KILL_CAMPAIGN_ID = "e2e-pause-with-kill"
 
 @pytest.mark.e2e
 @pytest.mark.long_running
+@needs_contract_token
 def test_pause_with_kill_stops_a_real_job_and_run_redoes_it(
     monkeypatch, tmp_path
 ):
@@ -228,4 +246,4 @@ def test_pause_with_kill_stops_a_real_job_and_run_redoes_it(
     final = unit()
     assert [a.interrupted for a in final.attempts] == [True, False]
     assert final.attempts[0].job_id == killed_job
-    assert final.state in TERMINAL_STATES
+    assert final.state == UnitState.PASSED
