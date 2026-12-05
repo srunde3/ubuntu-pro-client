@@ -16,7 +16,9 @@ class _Step:
 class _Table:
     def __init__(self, headings, rows):
         self.headings = headings
-        self.rows = [_Row(cells) for cells in rows]
+        self.rows = [
+            row if isinstance(row, _Row) else _Row(row) for row in rows
+        ]
 
 
 class _Row:
@@ -108,7 +110,12 @@ def test_hardcoded_step_overrides_example_release():
     ]
 
 
-def test_examples_blocks_from_scenario_carries_per_block_tags():
+# Where two Examples tables' rows are in their feature file.
+FIRST_ROW = 10
+SECOND_ROW = 14
+
+
+def test_example_rows_hold_each_table_s_cells_in_column_order():
     scenario = _Scenario(
         "Check pro version",
         "scenario_outline",
@@ -116,31 +123,78 @@ def test_examples_blocks_from_scenario_carries_per_block_tags():
         [_MACHINE_STEP],
         [
             _Example(
-                ["release", "machine_type"],
-                [["jammy", "lxd-container"]],
-                tags=["releases:lts_supported"],
-                name="standard",
+                ["release", "machine_type", "service"],
+                [_Row(["jammy", "lxd-container", "esm-apps"], FIRST_ROW)],
             ),
             _Example(
-                ["release", "machine_type"],
-                [["jammy", "aws.pro"]],
-                tags=["releases:lts_esm"],
-                name="clouds",
+                ["machine_type", "release"],
+                [_Row(["aws.pro", "noble"], SECOND_ROW)],
             ),
         ],
     )
-    blocks = parser.examples_blocks_from_scenario(scenario)
-    assert [b.name for b in blocks] == ["standard", "clouds"]
-    assert [b.tags for b in blocks] == [
-        ["releases:lts_supported"],
-        ["releases:lts_esm"],
+
+    rows = parser.example_rows(
+        scenario, ["release", "machine_type", "service"]
+    )
+
+    assert rows == [
+        parser.ExamplesRow(
+            line=FIRST_ROW,
+            release="jammy",
+            machine_type="lxd-container",
+            cells=["jammy", "lxd-container", "esm-apps"],
+        ),
+        # The second table has no service column.
+        parser.ExamplesRow(
+            line=SECOND_ROW,
+            release="noble",
+            machine_type="aws.pro",
+            cells=["noble", "aws.pro", ""],
+        ),
     ]
-    assert _combo_dicts(blocks[0].combos) == [
-        {"release": "jammy", "machine_type": "lxd-container"}
-    ]
-    assert _combo_dicts(blocks[1].combos) == [
-        {"release": "jammy", "machine_type": "aws.pro"}
-    ]
+
+
+@pytest.mark.parametrize(
+    "step, headings, cells, combo",
+    [
+        pytest.param(
+            _MACHINE_STEP,
+            ["release", "machine_type"],
+            ["noble", "lxd-vm"],
+            ("noble", "lxd-vm"),
+            id="from-the-row",
+        ),
+        pytest.param(
+            "a `jammy` `<machine_type>` machine with"
+            " ubuntu-advantage-tools installed",
+            ["release", "machine_type"],
+            ["noble", "lxd-vm"],
+            ("jammy", "lxd-vm"),
+            id="the-step-overrides-the-row",
+        ),
+        pytest.param(
+            _MACHINE_STEP,
+            ["machine_type"],
+            ["lxd-vm"],
+            ("", "lxd-vm"),
+            id="a-column-the-row-lacks",
+        ),
+    ],
+)
+def test_an_example_row_runs_on_the_combo_its_step_and_cells_name(
+    step, headings, cells, combo
+):
+    scenario = _Scenario(
+        "Any",
+        "scenario_outline",
+        [],
+        [step],
+        [_Example(headings, [_Row(cells, FIRST_ROW)])],
+    )
+
+    (row,) = parser.example_rows(scenario, headings)
+
+    assert (row.release, row.machine_type) == combo
 
 
 def test_summarize_feature_shapes_scenarios():
@@ -170,8 +224,8 @@ def test_summarize_feature_shapes_scenarios():
     assert scenario["combos"] == [
         {"release": "jammy", "machine_type": "lxd-container"}
     ]
-    assert scenario["examples"][0]["combos"] == [
-        {"release": "jammy", "machine_type": "lxd-container"}
+    assert [row["cells"] for row in scenario["examples"]] == [
+        ["jammy", "lxd-container", "disabled"]
     ]
 
 
@@ -206,6 +260,23 @@ def test_discover_features_parses_scenarios(tmp_path):
         {"release": "jammy", "machine_type": "lxd-container"},
         {"release": "resolute", "machine_type": "lxd-vm"},
     ]
+
+
+def test_discover_features_records_where_scenarios_and_rows_are(tmp_path):
+    (tmp_path / "features").mkdir()
+    (tmp_path / "features" / "sample.feature").write_text(
+        _SAMPLE_FEATURE, encoding="utf-8"
+    )
+
+    (detail,) = parser.discover_features(tmp_path).features
+
+    (scenario,) = detail.scenarios
+    # The outline's line, then its rows' lines, in _SAMPLE_FEATURE (whose
+    # Given step is one line in the file).
+    assert (scenario.line, [row.line for row in scenario.examples]) == (
+        4,
+        [10, 11],
+    )
 
 
 # behave's own words for the broken line, without the absolute path its

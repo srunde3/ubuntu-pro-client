@@ -22,29 +22,32 @@ class Combo:
 
 
 @dataclass(frozen=True)
-class ExamplesBlock:
-    """One named set of a scenario's parameters, with its own tags."""
+class ExamplesRow:
+    """One set of a scenario's parameters: where it is, the combo it runs
+    on (empty when it names none), and its values in the order of the
+    scenario's ``example_columns``."""
 
-    name: str
-    tags: list[str]
-    combos: list[Combo]
+    line: int
+    combo: Combo
+    cells: list[str]
 
 
 @dataclass(frozen=True)
 class ScenarioSummary:
     """A scenario as a caller browses and selects it.
 
-    ``examples`` is the view per parameter set; the other fields are their
-    union.
+    ``line`` is where it is in its feature file. ``examples`` lists its
+    parameter sets; ``combos`` is their union.
     """
 
     name: str
+    line: int
     type: str
     tags: list[str]
     requires_config: list[str]
     example_columns: list[str]
     combos: list[Combo]
-    examples: list[ExamplesBlock] = field(default_factory=list)
+    examples: list[ExamplesRow] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -83,8 +86,6 @@ class FeatureCatalogEntry:
     title: str
     scenario_count: int
     requires_config: list[str]
-    releases: list[str]
-    machine_types: list[str]
 
 
 @dataclass(frozen=True)
@@ -142,26 +143,17 @@ def match_unit(
 
 
 def catalog_entry(feature: FeatureDetail) -> FeatureCatalogEntry:
-    """A feature's listing: its scenarios' requirements and dimensions."""
-    releases: list[str] = []
-    machine_types: list[str] = []
+    """A feature's listing: its scenarios' requirements."""
     requires_config = list(feature.requires_config)
     for scenario in feature.scenarios:
         for requirement in scenario.requires_config:
             if requirement not in requires_config:
                 requires_config.append(requirement)
-        for combo in scenario.combos:
-            if combo.release not in releases:
-                releases.append(combo.release)
-            if combo.machine_type not in machine_types:
-                machine_types.append(combo.machine_type)
     return FeatureCatalogEntry(
         path=feature.path,
         title=feature.title,
         scenario_count=len(feature.scenarios),
         requires_config=sorted(requires_config),
-        releases=sorted(releases),
-        machine_types=sorted(machine_types),
     )
 
 

@@ -188,7 +188,7 @@ def _command_feature_list(args: argparse.Namespace) -> BaseModel:
 
 def _command_feature_describe(args: argparse.Namespace) -> BaseModel:
     return _jobs(args).describe_feature(
-        args.feature, repo_root=str(_repo_root(args))
+        args.feature, repo_root=str(_repo_root(args)), full=args.full
     )
 
 
@@ -199,6 +199,7 @@ def _command_scenario_find(args: argparse.Namespace) -> BaseModel:
         tag=args.tag,
         repo_root=str(_repo_root(args)),
         limit=args.limit,
+        full=args.full,
     )
 
 
@@ -692,6 +693,7 @@ def _add_catalogue_commands(subparsers: Any) -> None:
         _command_feature_describe,
     )
     described.add_argument("feature", help="a path that feature list returns")
+    _add_full(described)
 
     scenarios = _group(subparsers, "scenario", "scenarios across features")
     found = _verb(
@@ -699,6 +701,7 @@ def _add_catalogue_commands(subparsers: Any) -> None:
     )
     _add_catalogue_filters(found)
     found.add_argument("--limit", type=int, default=DEFAULT_FIND_LIMIT)
+    _add_full(found)
 
     dimensions = _group(
         subparsers, "dimension", "the releases and machine types in use"

@@ -772,10 +772,24 @@ class TestCatalogue:
 
         assert [s["name"] for s in described["scenarios"]] == ["A"]
 
+    def test_a_full_description_lists_examples_rows(self, command):
+        described = command(
+            "feature", "describe", "features/a.feature", "--full"
+        )
+
+        assert "examples" in described["scenarios"][0]
+
+    def test_a_full_find_lists_each_match_s_combos(self, command):
+        found = command("scenario", "find", "--release", "noble", "--full")
+
+        assert [m["combos"] for m in found["matches"]] == [
+            [{"release": "noble", "machine_type": "lxd-vm"}]
+        ]
+
     def test_scenario_find(self, command):
         found = command("scenario", "find", "--release", "noble")
 
-        assert [m["scenario"] for m in found["matches"]] == ["A"]
+        assert [m["name"] for m in found["matches"]] == ["A"]
 
     def test_an_unknown_release_is_refused(self, command):
         error = command("scenario", "find", "--release", "nobel", expect=2)

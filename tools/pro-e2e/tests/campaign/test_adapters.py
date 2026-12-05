@@ -379,6 +379,7 @@ class TestCatalogFeatureReader:
             scenarios=[
                 catalog.ScenarioSummary(
                     name="A",
+                    line=4,
                     type="scenario_outline",
                     tags=[],
                     requires_config=[],

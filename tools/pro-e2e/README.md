@@ -11,16 +11,17 @@ The MCP server exposes these tools. Each is also a `pro-e2e` command; the
 other.
 
 - `list_features` -- lightweight catalog of feature files.
-  - Each entry: `path`, `title`, `scenario_count`, `requires_config`, `releases`, `machine_types`.
+  - Each entry: `path`, `title`, `scenario_count`, `requires_config`. `describe_feature` gives the combos each scenario covers.
   - Optional `release`, `machine_type` and `tag` filters keep only features with at least one matching scenario.
   - `unreadable` lists every feature file that cannot be parsed, with `path` and the parser's `error`, whatever the filters.
-- `describe_feature` -- full detail for a single feature (`feature` must be a path from `list_features`).
-  - Returns its title, tags, required config, and every scenario: name, type, tags, required config, `Examples` column names, and the distinct `(release, machine_type)` combos it supports.
+- `describe_feature` -- detail for a single feature (`feature` must be a path from `list_features`).
+  - Returns its title, tags, required config, and every scenario: name, line, type, tags, required config, and the distinct `(release, machine_type)` combos it supports.
+  - `full` adds each outline's `example_columns` and `examples`: every `Examples` row with its `line`, its `combo` and its `cells`, in the order of `example_columns`.
 - `list_dimensions` -- every distinct `release` and `machine_type` (substrate) used across the whole suite, each with a count of scenarios that reference it.
   - Use it to discover valid filter values.
 - `find_scenarios` -- reverse lookup across all features.
   - Optional `release`, `machine_type` and `tag` filters.
-  - Returns matching `feature`, `scenario`, `type`, required config, and the combos satisfying the filters.
+  - Returns each match's `feature`, `name`, `line`, `type`, `tags`, required config, and `combo_count`, how many of its combos satisfy the filters; `full` adds those `combos`.
   - `limit` caps the matches (default 50), with `total` and `truncated` alongside; `limit_clamped` is set when a value above the server max was capped.
 - `run_job` -- queues one unit to run in the background: one scenario on one release and one machine type.
   - Returns a `job_id` and its `state`: `running` when its pool had a free lane, else `queued` with `queue_position` (1 is next in its pool). A queued job starts by itself when a lane frees; see [How a job runs](#how-a-job-runs).

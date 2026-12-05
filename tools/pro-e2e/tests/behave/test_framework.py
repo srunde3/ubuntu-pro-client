@@ -75,16 +75,18 @@ def test_every_field_of_a_parsed_feature_reaches_the_catalog():
         scenarios=[
             parser.ScenarioSummary(
                 name="Attach on a machine",
+                line=4,
                 type="scenario_outline",
                 tags=["slow"],
                 requires_config=["contract_token"],
                 example_columns=["release", "machine_type"],
                 combos=[parser.Combo("jammy", "lxd-container")],
                 examples=[
-                    parser.ExamplesBlock(
-                        name="ubuntu release",
-                        tags=["arm64"],
-                        combos=[parser.Combo("jammy", "lxd-container")],
+                    parser.ExamplesRow(
+                        line=10,
+                        release="jammy",
+                        machine_type="lxd-container",
+                        cells=["jammy", "lxd-container"],
                     )
                 ],
             )
@@ -101,16 +103,17 @@ def test_every_field_of_a_parsed_feature_reaches_the_catalog():
         scenarios=[
             catalog.ScenarioSummary(
                 name="Attach on a machine",
+                line=4,
                 type="scenario_outline",
                 tags=["slow"],
                 requires_config=["contract_token"],
                 example_columns=["release", "machine_type"],
                 combos=[catalog.Combo("jammy", "lxd-container")],
                 examples=[
-                    catalog.ExamplesBlock(
-                        name="ubuntu release",
-                        tags=["arm64"],
-                        combos=[catalog.Combo("jammy", "lxd-container")],
+                    catalog.ExamplesRow(
+                        line=10,
+                        combo=catalog.Combo("jammy", "lxd-container"),
+                        cells=["jammy", "lxd-container"],
                     )
                 ],
             )

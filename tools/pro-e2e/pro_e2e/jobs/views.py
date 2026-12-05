@@ -9,10 +9,12 @@ from pro_e2e.jobs.messages import (
     Combo,
     Dimensions,
     DimensionValue,
-    ExamplesBlock,
+    ExamplesRow,
     FailureSummary,
     FeatureCatalogEntry,
     FullJobRow,
+    FullScenarioMatch,
+    FullScenarioSummary,
     InstanceStatus,
     InstanceSummary,
     JobRecord,
@@ -20,6 +22,7 @@ from pro_e2e.jobs.messages import (
     JobResult,
     JobRow,
     JobState,
+    ScenarioMatch,
     ScenarioSummary,
     UnreadableFeature,
 )
@@ -29,25 +32,55 @@ def to_combo(combo: catalog.Combo) -> Combo:
     return Combo(release=combo.release, machine_type=combo.machine_type)
 
 
-def to_examples_block(block: catalog.ExamplesBlock) -> ExamplesBlock:
-    return ExamplesBlock(
-        name=block.name,
-        tags=list(block.tags),
-        combos=[to_combo(combo) for combo in block.combos],
+def to_examples_row(row: catalog.ExamplesRow) -> ExamplesRow:
+    return ExamplesRow(
+        line=row.line, combo=to_combo(row.combo), cells=list(row.cells)
     )
 
 
 def to_scenario_summary(
-    scenario: catalog.ScenarioSummary,
-) -> ScenarioSummary:
-    return ScenarioSummary(
+    scenario: catalog.ScenarioSummary, full: bool
+) -> ScenarioSummary | FullScenarioSummary:
+    """A scenario as ``describe_feature`` shows it; ``full`` adds its
+    Examples rows."""
+    brief = ScenarioSummary(
         name=scenario.name,
+        line=scenario.line,
         type=scenario.type,
         tags=list(scenario.tags),
         requires_config=list(scenario.requires_config),
-        example_columns=list(scenario.example_columns),
         combos=[to_combo(combo) for combo in scenario.combos],
-        examples=[to_examples_block(block) for block in scenario.examples],
+    )
+    if not full:
+        return brief
+    return FullScenarioSummary(
+        **brief.model_dump(),
+        example_columns=list(scenario.example_columns),
+        examples=[to_examples_row(row) for row in scenario.examples],
+    )
+
+
+def to_scenario_match(
+    feature: str,
+    scenario: catalog.ScenarioSummary,
+    combos: list[catalog.Combo],
+    full: bool,
+) -> ScenarioMatch | FullScenarioMatch:
+    """A scenario as ``find_scenarios`` shows it, with how many of its
+    combos match; ``full`` lists them."""
+    brief = ScenarioMatch(
+        feature=feature,
+        name=scenario.name,
+        line=scenario.line,
+        type=scenario.type,
+        tags=list(scenario.tags),
+        requires_config=list(scenario.requires_config),
+        combo_count=len(combos),
+    )
+    if not full:
+        return brief
+    return FullScenarioMatch(
+        **brief.model_dump(), combos=[to_combo(combo) for combo in combos]
     )
 
 
@@ -59,8 +92,6 @@ def to_catalog_entry(
         title=entry.title,
         scenario_count=entry.scenario_count,
         requires_config=list(entry.requires_config),
-        releases=list(entry.releases),
-        machine_types=list(entry.machine_types),
     )
 
 

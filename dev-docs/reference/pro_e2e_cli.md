@@ -132,9 +132,11 @@ The feature catalogue, read from the checkout's feature files.
   and `--tag` filters. `unreadable` lists each file that cannot be parsed,
   with the parser's error, whatever the filters.
 * `feature describe FEATURE`: One feature's scenarios and the combos each
-  covers.
+  covers. `--full` adds each outline's Examples rows, each with its line,
+  combo and cells.
 * `scenario find`: Scenarios across every feature, with the same filters
-  and `--limit N` (default `50`).
+  and `--limit N` (default `50`). Each match counts the combos that
+  satisfy the filters; `--full` lists them.
 * `dimension list`: Every release and machine type in use, each with a
   scenario count.
 

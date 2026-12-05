@@ -27,30 +27,38 @@ class Combo:
 
 
 @dataclass
-class ExamplesBlock:
-    """One ``Examples:`` table within a Scenario Outline, with its own
-    tags."""
+class ExamplesRow:
+    """One row of a Scenario Outline's ``Examples:`` tables.
 
-    name: str
-    tags: List[str]
-    combos: List[Combo]
+    ``line`` is the row's line in its feature file. ``release`` and
+    ``machine_type`` are the combo it runs on, empty when the row does not
+    name one. ``cells`` holds the row's values in the order of the
+    scenario's ``example_columns``, empty for a column its table lacks.
+    """
+
+    line: int
+    release: str
+    machine_type: str
+    cells: List[str]
 
 
 @dataclass
 class ScenarioSummary:
     """A scenario's browse/select metadata (no step text).
 
-    ``examples`` is the per-``Examples:``-block view; the other fields are
-    unioned across all blocks.
+    ``line`` is the scenario's line in its feature file. ``examples`` lists
+    an outline's rows; ``combos`` and ``example_columns`` are unioned
+    across its ``Examples:`` tables.
     """
 
     name: str
+    line: int
     type: str
     tags: List[str]
     requires_config: List[str]
     example_columns: List[str]
     combos: List[Combo]
-    examples: List[ExamplesBlock] = field(default_factory=list)
+    examples: List[ExamplesRow] = field(default_factory=list)
 
 
 @dataclass
@@ -196,27 +204,33 @@ def combos_from_scenario(scenario: Any) -> List[Combo]:
     return combos
 
 
-def examples_blocks_from_scenario(scenario: Any) -> List[ExamplesBlock]:
-    """Return one ``ExamplesBlock`` per ``Examples:`` table."""
+def example_rows(scenario: Any, columns: List[str]) -> List[ExamplesRow]:
+    """Return every row of the scenario's ``Examples:`` tables, its cells
+    in the order of ``columns``."""
     step_release, step_machine_type = _step_machine_override(scenario)
-    blocks: List[ExamplesBlock] = []
+    rows: List[ExamplesRow] = []
     for example in getattr(scenario, "examples", None) or []:
         table = getattr(example, "table", None)
-        combos = (
-            _combos_from_table(table, step_release, step_machine_type)
-            if table is not None
-            else []
-        )
-        blocks.append(
-            ExamplesBlock(
-                name=getattr(example, "name", "") or "",
-                tags=[
-                    str(tag) for tag in (getattr(example, "tags", []) or [])
-                ],
-                combos=combos,
+        if table is None:
+            continue
+        headings = list(getattr(table, "headings", []) or [])
+        for row in getattr(table, "rows", []) or []:
+            cells = dict(zip(headings, list(getattr(row, "cells", []))))
+            rows.append(
+                ExamplesRow(
+                    line=getattr(row, "line", 0),
+                    release=_literal_or_none(
+                        step_release or cells.get("release", "")
+                    )
+                    or "",
+                    machine_type=_literal_or_none(
+                        step_machine_type or cells.get("machine_type", "")
+                    )
+                    or "",
+                    cells=[cells.get(column, "") for column in columns],
+                )
             )
-        )
-    return blocks
+    return rows
 
 
 def _example_columns(scenario: Any) -> List[str]:
@@ -240,15 +254,17 @@ def summarize_feature(feature: Any) -> FeatureDetail:
             str(tag) for tag in (getattr(scenario, "tags", []) or [])
         ]
         effective_tags = feature_tags + scenario_tags
+        columns = _example_columns(scenario)
         scenarios.append(
             ScenarioSummary(
                 name=getattr(scenario, "name", "") or "",
+                line=getattr(scenario, "line", 0),
                 type=getattr(scenario, "type", "scenario"),
                 tags=scenario_tags,
                 requires_config=requires_config_from_tags(effective_tags),
-                example_columns=_example_columns(scenario),
+                example_columns=columns,
                 combos=combos_from_scenario(scenario),
-                examples=examples_blocks_from_scenario(scenario),
+                examples=example_rows(scenario, columns),
             )
         )
     return FeatureDetail(

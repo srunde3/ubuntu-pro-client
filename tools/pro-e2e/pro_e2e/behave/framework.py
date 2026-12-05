@@ -22,23 +22,26 @@ def to_combo(combo: parser.Combo) -> catalog.Combo:
     )
 
 
-def to_examples_block(block: parser.ExamplesBlock) -> catalog.ExamplesBlock:
-    return catalog.ExamplesBlock(
-        name=block.name,
-        tags=list(block.tags),
-        combos=[to_combo(combo) for combo in block.combos],
+def to_examples_row(row: parser.ExamplesRow) -> catalog.ExamplesRow:
+    return catalog.ExamplesRow(
+        line=row.line,
+        combo=catalog.Combo(
+            release=row.release, machine_type=row.machine_type
+        ),
+        cells=list(row.cells),
     )
 
 
 def to_scenario(scenario: parser.ScenarioSummary) -> catalog.ScenarioSummary:
     return catalog.ScenarioSummary(
         name=scenario.name,
+        line=scenario.line,
         type=scenario.type,
         tags=list(scenario.tags),
         requires_config=list(scenario.requires_config),
         example_columns=list(scenario.example_columns),
         combos=[to_combo(combo) for combo in scenario.combos],
-        examples=[to_examples_block(block) for block in scenario.examples],
+        examples=[to_examples_row(row) for row in scenario.examples],
     )
 
 

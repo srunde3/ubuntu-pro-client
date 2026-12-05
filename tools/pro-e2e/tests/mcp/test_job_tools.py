@@ -125,6 +125,23 @@ async def test_mcp_describe_feature_returns_detail(monkeypatch):
     assert payload["scenarios"]
 
 
+@pytest.mark.parametrize("full, has_examples", [(False, False), (True, True)])
+@pytest.mark.asyncio
+async def test_mcp_describe_feature_adds_examples_rows_in_full(
+    monkeypatch, full, has_examples
+):
+    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.call_tool(
+            "describe_feature",
+            {"feature": "features/cli/attach.feature", "full": full},
+        )
+
+    scenarios = result_json(result)["scenarios"]
+    assert {"examples" in scenario for scenario in scenarios} == {has_examples}
+
+
 @pytest.mark.asyncio
 async def test_mcp_list_dimensions_returns_values(monkeypatch):
     monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))

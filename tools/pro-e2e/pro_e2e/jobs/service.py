@@ -60,6 +60,7 @@ from pro_e2e.jobs.messages import (
     ErrorsResponse,
     FindScenariosResponse,
     FullJobRow,
+    FullScenarioMatch,
     JobRecord,
     JobRequest,
     JobResult,
@@ -94,8 +95,8 @@ from pro_e2e.jobs.views import (
     JobFiles,
     job_row,
     to_catalog_entry,
-    to_combo,
     to_dimensions,
+    to_scenario_match,
     to_scenario_summary,
     to_unreadable,
 )
@@ -246,8 +247,10 @@ class JobService:
         )
 
     def describe_feature(
-        self, feature: str, repo_root: str = ""
+        self, feature: str, repo_root: str = "", full: bool = False
     ) -> DescribeFeatureResponse:
+        """Describe one feature's scenarios with the combos each covers;
+        ``full`` adds each outline's Examples rows."""
         try:
             resolved_repo_root = self._workspace.resolve_repo_root(
                 repo_root or None
@@ -266,7 +269,7 @@ class JobService:
                     tags=list(detail.tags),
                     requires_config=list(detail.requires_config),
                     scenarios=[
-                        to_scenario_summary(scenario)
+                        to_scenario_summary(scenario, full)
                         for scenario in detail.scenarios
                     ],
                 )
@@ -297,7 +300,10 @@ class JobService:
         tag: str | None = None,
         repo_root: str = "",
         limit: int = DEFAULT_FIND_LIMIT,
+        full: bool = False,
     ) -> FindScenariosResponse:
+        """Find the scenarios matching every filter given, each with how
+        many of its combos match; ``full`` lists those combos."""
         if limit <= 0:
             raise JobServiceError(
                 f"limit must be a positive integer, got {limit}"
@@ -320,7 +326,7 @@ class JobService:
             },
             filter_values(details),
         )
-        matches: list[ScenarioMatch] = []
+        matches: list[ScenarioMatch | FullScenarioMatch] = []
         for detail in details:
             for scenario in detail.scenarios:
                 if not scenario_matches(
@@ -332,17 +338,11 @@ class JobService:
                 ):
                     continue
                 matches.append(
-                    ScenarioMatch(
-                        feature=detail.path,
-                        scenario=scenario.name,
-                        type=scenario.type,
-                        requires_config=list(scenario.requires_config),
-                        combos=[
-                            to_combo(combo)
-                            for combo in filtered_combos(
-                                scenario, release, machine_type
-                            )
-                        ],
+                    to_scenario_match(
+                        detail.path,
+                        scenario,
+                        filtered_combos(scenario, release, machine_type),
+                        full,
                     )
                 )
 

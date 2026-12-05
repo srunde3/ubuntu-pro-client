@@ -197,6 +197,17 @@ MachineTypeFilter = Annotated[
         description="Only keep scenarios covering this machine_type.",
     ),
 ]
+FullArg = Annotated[
+    bool,
+    Field(
+        default=False,
+        description=(
+            "Everything about each item instead of the brief answer."
+        ),
+    ),
+]
+
+
 TagFilter = Annotated[
     str, Field(default="", description="Only keep scenarios with this tag.")
 ]
@@ -326,8 +337,8 @@ async def healthcheck(request):
     description=(
         "List feature files available in the repository so an agent can "
         "choose an allowed behave scenario. Returns a lightweight catalog "
-        "entry per feature (path, title, scenario_count, requires_config, and "
-        "the releases and machine_types it covers). Optional release, "
+        "entry per feature (path, title, scenario_count, requires_config). "
+        "Optional release, "
         "machine_type and tag filters keep only features with at least "
         "one matching scenario. unreadable lists every feature file that "
         "cannot be parsed, with the parser's error, whatever the filters. "
@@ -350,10 +361,11 @@ def list_features(
 
 @tool(
     description=(
-        "Return full detail for a single feature file: its title, tags, "
-        "required config, and every scenario with name, type, tags, required "
-        "config, Examples column names, and the distinct (release, "
-        "machine_type) combos it supports. feature must be a path "
+        "Return detail for a single feature file: its title, tags, "
+        "required config, and every scenario with name, line, type, tags, "
+        "required config, and the distinct (release, machine_type) combos "
+        "it supports. full adds each outline's Examples columns and rows, "
+        "each row with its line, combo and cells. feature must be a path "
         "returned by list_features."
     )
 )
@@ -362,8 +374,9 @@ def describe_feature(
         str, Field(description="A path returned by list_features.")
     ],
     repo_root: RepoRoot = "",
+    full: FullArg = False,
 ) -> DescribeFeatureResponse:
-    return _service.describe_feature(feature, repo_root)
+    return _service.describe_feature(feature, repo_root, full=full)
 
 
 @tool(
@@ -382,8 +395,9 @@ def list_dimensions(repo_root: RepoRoot = "") -> ListDimensionsResponse:
     description=(
         "Find scenarios across all features matching optional release, "
         "machine_type and tag filters. "
-        "Returns matching feature, scenario, type, required config, "
-        "and the combos that satisfy the release/machine_type filters. "
+        "Returns each match's feature, name, line, type, tags, required "
+        "config, and how many combos satisfy the release/machine_type "
+        "filters; full lists those combos. "
         "limit caps the matches, with total and truncated alongside; "
         "narrow the filters rather than raising it."
     )
@@ -402,6 +416,7 @@ def find_scenarios(
         ),
     ] = DEFAULT_FIND_LIMIT,
     repo_root: RepoRoot = "",
+    full: FullArg = False,
 ) -> FindScenariosResponse:
     return _service.find_scenarios(
         release=release or None,
@@ -409,6 +424,7 @@ def find_scenarios(
         tag=tag or None,
         repo_root=repo_root,
         limit=limit,
+        full=full,
     )
 
 
@@ -463,17 +479,6 @@ def run_job(
         repo_root,
         install_from,
     )
-
-
-FullArg = Annotated[
-    bool,
-    Field(
-        default=False,
-        description=(
-            "Everything about each item instead of the brief answer."
-        ),
-    ),
-]
 
 
 @tool(

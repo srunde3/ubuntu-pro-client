@@ -140,13 +140,14 @@ def test_list_features_returns_catalog_entry(tmp_path):
 
     result = service.list_features().model_dump(mode="json")
 
-    entry = result["features"][0]
-    assert entry["path"] == "features/cli/attach.feature"
-    assert entry["title"] == "Attach things"
-    assert entry["scenario_count"] == 2
-    assert entry["requires_config"] == ["contract_token"]
-    assert entry["releases"] == ["jammy", "resolute"]
-    assert entry["machine_types"] == ["lxd-container", "lxd-vm"]
+    assert result["features"] == [
+        {
+            "path": "features/cli/attach.feature",
+            "title": "Attach things",
+            "scenario_count": 2,
+            "requires_config": ["contract_token"],
+        }
+    ]
 
 
 def test_list_features_filters_by_release_and_machine_type(tmp_path):
@@ -164,7 +165,21 @@ def test_list_features_filters_by_release_and_machine_type(tmp_path):
     assert no_match["features"] == []
 
 
-def test_describe_feature_returns_scenarios(tmp_path):
+# The first scenario of _OUTLINE_FEATURE as a brief description shows it.
+ATTACH_ON_A_MACHINE = {
+    "name": "Attach on a machine",
+    "line": 4,
+    "type": "scenario_outline",
+    "tags": [],
+    "requires_config": ["contract_token"],
+    "combos": [
+        {"release": "jammy", "machine_type": "lxd-container"},
+        {"release": "resolute", "machine_type": "lxd-vm"},
+    ],
+}
+
+
+def test_describe_feature_returns_scenarios_with_their_combos(tmp_path):
     repo_root = _make_repo_with_outline(tmp_path)
     service = _make_service(FakeWorkspace(repo_root=repo_root))
 
@@ -173,14 +188,33 @@ def test_describe_feature_returns_scenarios(tmp_path):
     ).model_dump(mode="json")
 
     assert result["requires_config"] == ["contract_token"]
-    scenario = result["scenarios"][0]
-    assert scenario["name"] == "Attach on a machine"
-    assert scenario["type"] == "scenario_outline"
-    assert scenario["example_columns"] == ["release", "machine_type"]
-    assert scenario["combos"] == [
-        {"release": "jammy", "machine_type": "lxd-container"},
-        {"release": "resolute", "machine_type": "lxd-vm"},
-    ]
+    assert result["scenarios"][0] == ATTACH_ON_A_MACHINE
+
+
+def test_a_full_description_adds_each_examples_row(tmp_path):
+    repo_root = _make_repo_with_outline(tmp_path)
+    service = _make_service(FakeWorkspace(repo_root=repo_root))
+
+    result = service.describe_feature(
+        "features/cli/attach.feature", full=True
+    ).model_dump(mode="json")
+
+    assert result["scenarios"][0] == {
+        **ATTACH_ON_A_MACHINE,
+        "example_columns": ["release", "machine_type"],
+        "examples": [
+            {
+                "line": 10,
+                "combo": {"release": "jammy", "machine_type": "lxd-container"},
+                "cells": ["jammy", "lxd-container"],
+            },
+            {
+                "line": 11,
+                "combo": {"release": "resolute", "machine_type": "lxd-vm"},
+                "cells": ["resolute", "lxd-vm"],
+            },
+        ],
+    }
 
 
 def test_describe_feature_rejects_unlisted_feature(tmp_path):
@@ -230,23 +264,30 @@ def test_find_scenarios_filters_by_tag(tmp_path):
 
     result = service.find_scenarios(tag="arm64").model_dump(mode="json")
 
-    assert len(result["matches"]) == 1
-    match = result["matches"][0]
-    assert match["scenario"] == "Attach invalid token"
-    assert match["feature"] == "features/cli/attach.feature"
+    assert result["matches"] == [
+        {
+            "feature": "features/cli/attach.feature",
+            "name": "Attach invalid token",
+            # Under its @arm64 tag, in _OUTLINE_FEATURE.
+            "line": 14,
+            "type": "scenario_outline",
+            "tags": ["arm64"],
+            "requires_config": ["contract_token"],
+            "combo_count": 1,
+        }
+    ]
 
 
 def test_find_scenarios_filters_combos_by_machine_type(tmp_path):
     repo_root = _make_repo_with_outline(tmp_path)
     service = _make_service(FakeWorkspace(repo_root=repo_root))
 
-    result = service.find_scenarios(machine_type="lxd-vm").model_dump(
-        mode="json"
-    )
+    brief = service.find_scenarios(machine_type="lxd-vm")
+    full = service.find_scenarios(machine_type="lxd-vm", full=True)
 
-    assert len(result["matches"]) == 1
-    assert result["matches"][0]["combos"] == [
-        {"release": "resolute", "machine_type": "lxd-vm"}
+    assert [m.combo_count for m in brief.matches] == [1]
+    assert [m.model_dump()["combos"] for m in full.matches] == [
+        [{"release": "resolute", "machine_type": "lxd-vm"}]
     ]
 
 
@@ -301,6 +342,7 @@ ATTACH = catalog.FeatureDetail(
     scenarios=[
         catalog.ScenarioSummary(
             name=UNIT_SCENARIO,
+            line=4,
             type="scenario_outline",
             tags=[],
             requires_config=[],

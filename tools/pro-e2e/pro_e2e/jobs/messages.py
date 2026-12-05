@@ -12,24 +12,33 @@ class Combo(BaseModel):
     machine_type: str = ""
 
 
-class ExamplesBlock(BaseModel):
-    """One ``Examples:`` table within a Scenario Outline, with its own tags."""
+class ExamplesRow(BaseModel):
+    """One row of a Scenario Outline's ``Examples:``: its line, the combo
+    it runs on (empty when it names none), and its cells in the order of
+    the scenario's ``example_columns``."""
 
-    name: str = ""
-    tags: list[str] = []
-    combos: list[Combo] = []
+    line: int = 0
+    combo: Combo = Combo()
+    cells: list[str] = []
 
 
 class ScenarioSummary(BaseModel):
-    """A scenario's browse/select metadata (no step text)."""
+    """A scenario's browse/select metadata (no step text): what picking a
+    unit needs."""
 
     name: str = ""
+    line: int = 0
     type: str = ""
     tags: list[str] = []
     requires_config: list[str] = []
-    example_columns: list[str] = []
     combos: list[Combo] = []
-    examples: list[ExamplesBlock] = []
+
+
+class FullScenarioSummary(ScenarioSummary):
+    """A scenario with its Examples rows."""
+
+    example_columns: list[str] = []
+    examples: list[ExamplesRow] = []
 
 
 class FeatureCatalogEntry(BaseModel):
@@ -39,8 +48,6 @@ class FeatureCatalogEntry(BaseModel):
     title: str = ""
     scenario_count: int = 0
     requires_config: list[str] = []
-    releases: list[str] = []
-    machine_types: list[str] = []
 
 
 class UnreadableFeature(BaseModel):
@@ -65,12 +72,21 @@ class Dimensions(BaseModel):
 
 
 class ScenarioMatch(BaseModel):
-    """A scenario hit with the combos satisfying some filter."""
+    """A scenario hit, with how many of its combos satisfy the release and
+    machine type filters."""
 
     feature: str = ""
-    scenario: str = ""
+    name: str = ""
+    line: int = 0
     type: str = ""
+    tags: list[str] = []
     requires_config: list[str] = []
+    combo_count: int = 0
+
+
+class FullScenarioMatch(ScenarioMatch):
+    """A scenario hit with the combos satisfying the filters."""
+
     combos: list[Combo] = []
 
 
@@ -288,7 +304,7 @@ class DescribeFeatureResponse(BaseModel):
     title: str = ""
     tags: list[str] = []
     requires_config: list[str] = []
-    scenarios: list[ScenarioSummary] = []
+    scenarios: list[ScenarioSummary | FullScenarioSummary] = []
 
 
 class ListDimensionsResponse(BaseModel):
@@ -300,7 +316,7 @@ class FindScenariosResponse(BaseModel):
     """Matches in catalog order, capped at ``limit``; ``total`` counts them
     all and ``truncated`` says some were left out."""
 
-    matches: list[ScenarioMatch] = []
+    matches: list[ScenarioMatch | FullScenarioMatch] = []
     total: int = 0
     truncated: bool = False
     limit_clamped: bool = False
