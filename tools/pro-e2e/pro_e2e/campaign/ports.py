@@ -95,8 +95,8 @@ class FeatureReader(Protocol):
     def discover_units(self, repo_root: Path, scope: Scope) -> list[Unit]:
         """Return every unit in the feature files in ``scope``.
 
-        Raises CampaignError for an unknown release, machine type, or
-        feature rather than silently matching nothing.
+        Raises CampaignError for an unknown release, machine type, feature
+        or scenario rather than silently matching nothing.
         """
         ...
 

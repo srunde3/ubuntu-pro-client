@@ -57,7 +57,8 @@ def discover_units(
     ``unreadable`` maps each feature file that cannot be parsed to why.
     Raises UnreadableFeaturesError when ``scope`` covers one of them, and
     CampaignError for a release, machine type or feature the catalog does
-    not have, rather than silently matching nothing.
+    not have, or a scenario the features in scope do not have, rather than
+    silently matching nothing.
     """
     unreadable_in_scope = {
         path: error
@@ -77,6 +78,15 @@ def discover_units(
         "machine_type",
     )
     reject_unknown(scope.feature, set(features), "feature")
+    reject_unknown(
+        scope.scenario,
+        {
+            s.scenario
+            for s in scenarios
+            if not scope.feature or s.feature in scope.feature
+        },
+        "scenario in the features in scope" if scope.feature else "scenario",
+    )
 
     # Which scenarios offer each unit. A unit is keyed by its scenario's
     # name, so two scenarios sharing a name and a combo leave a key that

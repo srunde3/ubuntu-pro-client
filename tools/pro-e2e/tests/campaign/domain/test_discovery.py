@@ -93,6 +93,20 @@ def test_unknown_feature_is_rejected():
         discover_units(*EXAMPLE, Scope(feature=("features/nope.feature",)))
 
 
+def test_unknown_scenario_is_rejected():
+    with pytest.raises(CampaignError):
+        discover_units(*EXAMPLE, Scope(scenario=("Runs everywere",)))
+
+
+def test_a_scenario_only_another_feature_has_is_rejected():
+    other = CatalogScenario(SHARED_FEATURE, "Elsewhere", (JAMMY_LXD,))
+    features = [FEATURE, SHARED_FEATURE]
+    scope = Scope(feature=(FEATURE,), scenario=("Elsewhere",))
+
+    with pytest.raises(CampaignError):
+        discover_units(features, [EVERYWHERE, other], NO_UNREADABLE, scope)
+
+
 def test_mistyped_feature_suggests_close_matches():
     # Enough features that they are not all listed.
     features = ["features/example{}.feature".format(n) for n in range(20)]

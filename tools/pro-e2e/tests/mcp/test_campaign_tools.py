@@ -73,6 +73,19 @@ async def test_create_campaign_records_scope_and_install_source(repo):
     assert campaign["install_from"] == "proposed"
 
 
+@pytest.mark.asyncio
+async def test_create_campaign_names_a_mistyped_scenario(repo):
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.call_tool(
+            "create_campaign",
+            {"campaign_id": "1234567", "scenarios": ["Runs everywere"]},
+        )
+
+    error_text = result_error_text(result)
+    assert "unknown scenario: Runs everywere" in error_text
+    assert "Runs everywhere" in error_text
+
+
 # A Gherkin syntax error on line 5: a step outside any scenario.
 BROKEN_FEATURE = """Feature: Broken
 

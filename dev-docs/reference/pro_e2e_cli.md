@@ -181,7 +181,8 @@ uv run pro-e2e campaign create --campaign-id 1234567 --repo-root ../.. \
   --install-from proposed --max-lxd-jobs 4
 ```
 
-Errors: an unknown release, machine type, or feature; a campaign that already
+Errors: an unknown release, machine type, feature, or scenario (a
+scenario must be in a feature in scope); a campaign that already
 exists; no unit matching the filters; max jobs for a pool no unit in
 scope draws on; fewer than one for a pool, or more than one for `wsl`; max
 jobs above the checkout's `max_jobs.<pool>`, or units in a disabled pool; a

@@ -57,6 +57,8 @@ list, and the error names the tool that lists the valid values:
   `describe_feature` shows.
 - `job_results` takes a `feature`, `scenario`, `release` or `machine_type`
   that the checkout's feature files have, or that some job ran.
+- `create_campaign` takes the releases, machine types and features the
+  checkout's feature files have, and the scenarios of the features in scope.
 - `campaign_status`, `unit_history` and `retry_units` take a `feature`,
   `scenario`, `release` or `machine_type` that some unit of the campaign
   has, and the unit states.
