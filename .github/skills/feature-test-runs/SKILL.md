@@ -6,9 +6,12 @@ description: "Run, discover, and debug the features/ behave integration tests th
 # Feature Test Runs
 
 Use the `pro-e2e` MCP server (`tools/pro-e2e`) for all `features/`
-discovery and execution. Don't run `tox -e behave` by hand, and don't grep
-`features/*.feature` for scenarios or valid release/machine_type values.
-Each tool's description says how to call it and what it returns.
+discovery and execution. Don't run `tox -e behave` by hand. Take valid
+release and machine_type values and exact scenario names from the catalog
+tools, not from grepping `features/*.feature`: the catalog reads every
+`Examples` table and names each scenario as `run_job` expects it. Reading a
+feature file you are working on is fine. Each tool's description says how
+to call it and what it returns.
 
 ## Run
 
