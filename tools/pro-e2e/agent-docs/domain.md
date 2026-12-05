@@ -62,7 +62,7 @@ The framework takes part at three seams, and each answers one question for the r
 | combo | Examples columns, or the first `Given` step | parameters |
 | unit | `--name` with `-D releases` and `-D machine_types` | the scenario's node ids on that combo |
 | instance | Examples row | parametrize case |
-| job | a `tox -e behave` run | a pytest run |
+| job | a `behave` run under `uv run` | a pytest run |
 | result | read from the JSON report | read from pytest's report |
 | failure | the failing step | the failing assertion |
 | run options | `UACLIENT_BEHAVE_*` variables | whatever the pytest harness reads |

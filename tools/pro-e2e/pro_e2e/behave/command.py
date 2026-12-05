@@ -5,6 +5,14 @@ from pathlib import Path
 
 from pro_e2e.jobs.domain.jobs import Unit
 
+# behave's dependencies. uv installs them into an environment in its own
+# cache, which it never changes in place, so jobs side by side share it.
+REQUIREMENTS = Path(__file__).with_name("requirements.txt")
+
+# The host's interpreter. A path, because uv takes a name such as
+# ``python3`` to mean a uv-managed Python or the active virtualenv first.
+PYTHON = "/usr/bin/python3"
+
 
 def exact_name_pattern(scenario: str) -> str:
     """A behave ``--name`` regex matching this scenario and nothing else.
@@ -16,9 +24,16 @@ def exact_name_pattern(scenario: str) -> str:
 
 
 def build_command(unit: Unit, json_report_path: Path) -> list[str]:
-    """``tox -e behave`` selecting exactly ``unit``, writing its JSON
-    report to ``json_report_path``."""
-    command = ["tox", "-e", "behave", "--", unit.feature]
+    """behave under ``uv run``, selecting exactly ``unit`` and writing its
+    JSON report to ``json_report_path``.
+
+    ``--isolated`` keeps the host's site-packages out, and behave imports
+    the checkout it runs in from its working directory.
+    """
+    command = ["uv", "run", "--no-project", "--isolated"]
+    command.extend(["--python", PYTHON])
+    command.extend(["--with-requirements", str(REQUIREMENTS)])
+    command.extend(["--", "behave", "-v", unit.feature])
     command.extend(["--name", exact_name_pattern(unit.scenario)])
     command.extend(["-D", f"releases={unit.release}"])
     command.extend(["-D", f"machine_types={unit.machine_type}"])

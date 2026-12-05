@@ -435,8 +435,8 @@ class ErrorsResponse(BaseModel):
 
     ``errors`` is capped; ``errors_total`` says how many there were.
     ``finished`` is whether behave reached its summary. ``tail`` is
-    there for a run the parser has nothing to say about -- a tox or pip
-    failure before behave, a killed job.
+    there for a run the parser has nothing to say about -- uv failing
+    before behave starts, a killed job.
     """
 
     job_id: str = ""

@@ -107,8 +107,13 @@ def test_a_command_that_cannot_start_is_an_error_result(tmp_path):
     job_dir, store = queued(tmp_path)
     process = JobProcess(job_dir, FakeFramework())
 
-    process.run([str(tmp_path / "no-such-command")])
+    missing = tmp_path / "no-such-command"
+
+    process.run([str(missing)])
 
     result = store.read_result(JOB_ID)
-    assert (result.outcome, result.returncode) == (Outcome.ERROR, None)
-    assert "No such file" in result.reason
+    assert (result.outcome, result.returncode, result.reason) == (
+        Outcome.ERROR,
+        None,
+        f"Could not start: [Errno 2] No such file or directory: '{missing}'",
+    )

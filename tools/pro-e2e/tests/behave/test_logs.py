@@ -110,7 +110,7 @@ class TestDigestLog:
         assert region.step is not None and region.step.line == 1
 
     def test_the_summary_and_tail_come_along(self):
-        lines = ["tox preamble", *self.SUMMARY, "behave: exit 1"]
+        lines = ["Installed 145 packages in 180ms", *self.SUMMARY]
 
         digest = digest_log(lines)
 
@@ -130,11 +130,13 @@ class TestDigestLog:
         assert digest.summary.first_line == 1
 
     def test_a_run_that_never_reached_behave_is_not_finished(self):
-        digest = digest_log(["pip: error", "tox: exit 1"])
+        uv_error = "error: No interpreter found at path `/usr/bin/python3`"
+
+        digest = digest_log([uv_error])
 
         assert digest.finished is False
         assert digest.errors == []
-        assert digest.tail == "pip: error\ntox: exit 1"
+        assert digest.tail == uv_error
 
     def test_long_regions_and_lines_are_elided(self):
         json_lines = ["\t%s" % ("x" * 500) for _ in range(60)]

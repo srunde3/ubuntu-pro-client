@@ -81,6 +81,9 @@ Install sources: `local`, `archive`, `daily`, `staging`, `stable`,
 ## job run
 
 Queue one unit's job, and start it at once if its pool has a free lane.
+The job runs behave with `uv run` in the checkout, so `uv` must be on the
+`PATH`. The first job on a host with an empty uv cache takes about a minute
+longer while uv builds behave's environment.
 
 ```bash
 uv run pro-e2e job run FEATURE SCENARIO --release NAME \

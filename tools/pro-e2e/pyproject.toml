@@ -38,6 +38,10 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["pro_e2e*"]
 
+# The requirements a job's behave environment is built from.
+[tool.setuptools.package-data]
+"pro_e2e.behave" = ["requirements.txt"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

@@ -5,7 +5,7 @@ description: What unit tests in tools/pro-e2e test, layer by layer, with good an
 
 # pro-e2e unit tests
 
-A unit test proves one behaviour of one layer. It replaces everything past the layer's ports with fakes or injected lambdas, so it is fast, deterministic and says exactly what broke. It does not speak the MCP protocol, read the real `features/` corpus, or start tox or behave.
+A unit test proves one behaviour of one layer. It replaces everything past the layer's ports with fakes or injected lambdas, so it is fast, deterministic and says exactly what broke. It does not speak the MCP protocol, read the real `features/` corpus, or start uv or behave.
 
 Each layer has a different job, so each is tested for a different thing. Two rules apply to every layer: tests are arranged, acted and asserted in that order, and every value in a test has a name that says what it stands for.
 

@@ -196,7 +196,7 @@ ENDINGS = {
         "T1", 0, UNIT, [seen(ROW_1, PASSED), seen(ROW_2, PASSED)]
     ),
     "killed": killed_result("T1", returncode=-15),
-    "could-not-start": start_failure("T1", "no tox"),
+    "could-not-start": start_failure("T1", "no uv"),
     "unreadable": unreadable_result("T1", 0, ValueError("bad")),
 }
 

@@ -285,7 +285,7 @@ async def test_campaign_status_on_an_unknown_campaign_is_an_error(repo):
 
 @pytest.fixture
 def jobs(repo, monkeypatch):
-    """The server's campaigns run on fake jobs: nothing launches tox."""
+    """The server's campaigns run on fake jobs: nothing launches behave."""
     import pro_e2e.mcp.server as server_module
 
     jobs = FakeJobRunner()

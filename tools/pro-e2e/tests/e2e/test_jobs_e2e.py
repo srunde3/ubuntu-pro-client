@@ -6,8 +6,8 @@ restarted server, or the CLI -- sees the job running and can kill it, and
 the first process sees the kill recorded.
 
 ``features/_version.feature``'s attached-version scenario is used because it
-is cheap without a contract token: tox still starts, and the job lives long
-enough to be killed.
+is cheap without a contract token: uv still starts behave, and the job lives
+long enough to be killed.
 """
 
 import json

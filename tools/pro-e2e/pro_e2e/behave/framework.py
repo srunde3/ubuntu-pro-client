@@ -64,7 +64,7 @@ def to_unreadable(
 
 
 class BehaveFramework:
-    """Feature files under ``features/``, run with ``tox -e behave``."""
+    """Feature files under ``features/``, run with behave under ``uv run``."""
 
     def catalog(self, repo_root: Path) -> catalog.Catalog:
         found = parser.discover_features(repo_root)

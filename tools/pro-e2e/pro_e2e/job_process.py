@@ -4,11 +4,11 @@
 
 The launcher hands this process the job's lane lock and its job lock, and
 then lets go of both, so they are held as long as this process runs the
-job. It runs the command (tox) as a child in its own process group, writes
-the child's output to the job's ``stdout.log``, and when the child exits
-decides the unit's result from the job's files and writes ``result.json``
-once, by rename. Then it lets go of the lane and reconciles, so the next
-queued job takes that lane at once, and exits.
+job. It runs the command (behave under ``uv run``) as a child in its own
+process group, writes the child's output to the job's ``stdout.log``, and
+when the child exits decides the unit's result from the job's files and
+writes ``result.json`` once, by rename. Then it lets go of the lane and
+reconciles, so the next queued job takes that lane at once, and exits.
 
 Its own session keeps the server's death or signals from reaching it. The
 child gets a parent-death signal, so it cannot outlive this process. Taken
@@ -136,7 +136,7 @@ class JobProcess:
                 returncode = self._child.wait()
         except OSError as error:
             self._ended = True
-            self._write(start_failure(_now(), str(error)))
+            self._write(start_failure(_now(), f"Could not start: {error}"))
             return
         self._ended = True
         self._write(self._result(returncode))

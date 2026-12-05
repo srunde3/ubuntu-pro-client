@@ -41,7 +41,7 @@ other.
   - `max_wait_seconds` defaults to the server's `PRO_E2E_MCP_POLL_TIMEOUT`, and a longer wait is rejected; see [Environment variables](#environment-variables).
 - `job_errors` -- what went wrong in a job, from its log: every traceback, hook error and failed assertion in the order they happened, each with its line range, the failing step above it, and the exception raised.
   - The first region is usually the cause and later ones its consequences; `errors` is capped with `errors_total` alongside, long regions and lines are elided.
-  - `finished` says whether behave reached its summary; `summary` is that block; `tail` is there when the parser has nothing to say (a tox or pip failure before behave, a killed job).
+  - `finished` says whether behave reached its summary; `summary` is that block; `tail` is there when the parser has nothing to say (uv failing before behave starts, a killed job).
 - `job_logs` -- reads part of a job's stdout log, every line prefixed with its number.
   - With `pattern` (a regex): the matching lines from `start` on, each with `context` lines around it, grep-style, until the next window would exceed `lines`. `matches` counts every match whether or not it fit.
   - Without: `lines` lines from `start`, or the last `lines` when `start` is 0.
@@ -287,8 +287,26 @@ Each job runs under its own job process,
 `python -m pro_e2e.job_process`, in its own session, so the death of whatever started it, or a signal to it,
 never reaches the job. Reconcile takes a lane and `jobs/<id>/job.lock`,
 writes `job.json` while holding the lock, starts the job process and hands
-it both. The job process holds them while it runs tox as its child, and when
-tox exits it decides the unit's result and writes `result.json`.
+it both. The job process holds them while it runs behave under `uv run` as
+its child, and when that exits it decides the unit's result and writes
+`result.json`.
+
+The child runs in the job's checkout:
+
+```
+uv run --no-project --isolated --python /usr/bin/python3 \
+  --with-requirements pro_e2e/behave/requirements.txt -- behave -v FEATURE ...
+```
+
+`uv` must be on the `PATH` of whatever starts the job. uv builds behave's
+environment from `pro_e2e/behave/requirements.txt`, which mirrors the
+behave deps in the repository's `tox.ini`, on the host's `/usr/bin/python3`,
+without the host's site-packages. It builds it once, in its own cache, and
+never changes it in place, so jobs side by side share it. The first job on a
+host with an empty uv cache takes about a minute longer while it is built.
+behave imports the checkout's `uaclient/` and `features/` from its working
+directory, and reads its settings from the `[behave]` section of the
+checkout's `tox.ini`, so a checkout needs `features/` and `tox.ini`.
 
 Everything the server writes lives under one directory in the server's own
 checkout, `.pro-e2e`, with a subdirectory per kind of artifact. A
@@ -341,18 +359,19 @@ Reconcile never starts a queued job whose request cannot be read; a campaign
 records an unreadable job's attempt as `error`, with the reason.
 
 A job that cannot be started at all finishes at once, `outcome: error`,
-with the reason in `reason`. tox gets a parent-death signal, so it cannot outlive its
-job process. `kill_job` on a queued job records it as killed before it
+with the reason in `reason`, such as `Could not start: [Errno 2] No such
+file or directory: 'uv'` when `uv` is not on the `PATH` of whatever started
+it. uv gets a parent-death signal, so it cannot outlive its job process. `kill_job` on a queued job records it as killed before it
 starts. On a running job it sends SIGTERM to the job process, which passes
-it to tox's process group and waits for it, so pycloudlib can delete what it
-made; the result is recorded with `killed: true`. A SIGTERM that arrives
-after tox exits is ignored, so it cannot stop the result being written. A hard kill or a reboot can
+it to the process group of uv and behave and waits for it, so pycloudlib can
+delete what it made; the result is recorded with `killed: true`. A SIGTERM
+that arrives after uv exits is ignored, so it cannot stop the result being written. A hard kill or a reboot can
 leave an instance behind: cleaning those up is pycloudlib's business, not
 this tool's.
 
 ## A job's result
 
-A job's result is decided once, when tox exits, from the job's files, and
+A job's result is decided once, when uv exits, from the job's files, and
 every reader gets that one result: `wait_for_job`, `list_jobs` and
 campaigns.
 
@@ -437,8 +456,8 @@ process, and run two queued jobs back to back on one lane with nobody
 calling. The campaign tests reconcile while they wait, as the server's timer
 does: one runs a campaign to completion and checks, from the jobs' own start
 and end times, that three ran at once; the other pauses with kill on a real
-job and runs the campaign to completion. Each takes as long as the tox runs
-it starts.
+job and runs the campaign to completion. Each takes as long as the behave
+runs it starts.
 
 ## Linting and type checking
 

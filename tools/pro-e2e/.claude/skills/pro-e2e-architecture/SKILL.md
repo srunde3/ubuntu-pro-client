@@ -70,7 +70,7 @@ Everything the server writes lives under its own checkout's `.pro-e2e/`, or unde
 | `jobs/<job_id>/job.lock` | held by the job process while the job lives; holds its PID | the job process |
 | `jobs/<job_id>/kill` | left by a kill, for a job process still starting up | `kill_job` |
 | `lanes/<pool>/<n>.lock` | held by the process of the job using that lane | the job process |
-| `jobs/<job_id>/stdout.log` | combined stdout and stderr of the job | the job process (tox's output) |
+| `jobs/<job_id>/stdout.log` | combined stdout and stderr of the job | the job process (the output of uv and behave) |
 | `jobs/<job_id>/report.json` | behave's JSON report | the behave subprocess |
 | `campaigns/<id>/campaign.json` | the header and the units in scope, written once | `CampaignService` (create) |
 | `campaigns/<id>/records.jsonl` | every later record, append only; a torn last line is ignored and cut off by the next append | `CampaignService`, under `reconcile.lock` |
@@ -84,7 +84,7 @@ Only facts are written (the plan, intents, retries, attempts and their outcomes,
 - Nothing long-lived drives jobs. `JobService.reconcile` starts queued jobs on free lanes, under `reconcile.lock`, from files alone. It runs after every tool call (in the `@tool` decorator), every 5 s in the server, after every CLI command, and in a job's own process after it records its result and lets go of its lane.
 - Campaigns have no driver either. `CampaignService.reconcile` brings every campaign up to date -- records ended jobs, queues queueable units up to each campaign's max jobs -- and then reconciles the job queue, all under one hold of `reconcile.lock`. The server and the CLI run it; the job process runs only `JobService.reconcile`, because the job layer knows nothing of campaigns. Any number of campaigns run at once.
 - `mcp/server.py` holds one `JobService` and one `JsonlCampaignStore`, shared so a reader waiting for events is woken by this process's appends. `CampaignService` is built per call, with `campaign_jobs()` as its job runner. Nothing about a job or a campaign is held in memory.
-- Each job runs under `pro_e2e/job_process.py`, in its own session. The job process holds the job's lane lock (`lanes/<pool>/<n>.lock`) and `jobs/<id>/job.lock` for its whole life, runs `tox -e behave` as a child with a parent-death signal and stdin from `/dev/null`, and when tox exits decides the unit's result through the `Framework` port and the rules in `jobs/domain/results.py`, and writes `result.json`. A job's state is read off those files and locks, from any process: a killed job is interrupted, never failed. `kill_job` sends SIGTERM to the job process, which passes it to tox's process group. It first leaves `jobs/<id>/kill` for a job process still starting; a queued job gets a `result.json` marked killed and never starts.
+- Each job runs under `pro_e2e/job_process.py`, in its own session. The job process holds the job's lane lock (`lanes/<pool>/<n>.lock`) and `jobs/<id>/job.lock` for its whole life, runs behave under `uv run` (DEC-55) as a child with a parent-death signal and stdin from `/dev/null`, and when it exits decides the unit's result through the `Framework` port and the rules in `jobs/domain/results.py`, and writes `result.json`. A job's state is read off those files and locks, from any process: a killed job is interrupted, never failed. `kill_job` sends SIGTERM to the job process, which passes it to the process group of uv and behave. It first leaves `jobs/<id>/kill` for a job process still starting; a queued job gets a `result.json` marked killed and never starts.
 
 ## Surface rules
 
@@ -125,7 +125,7 @@ The test tree mirrors the source tree, so a failing file names the module that b
 | `tests/campaign/` | one file per `campaign/` module, with `domain/` and `views/` mirrored as directories; `test_service.py` and `test_service_commands.py` both test `service.py` |
 | `tests/mcp/` | the tools over the real MCP protocol, the server's wiring, `test_settings.py`, and `test_startup.py` for settings at import |
 | `tests/test_cli.py` | the `pro-e2e` command |
-| `tests/e2e/` | the e2e tests, with real tox and behave |
+| `tests/e2e/` | the e2e tests, with real uv and behave |
 
 A test file holds the tests of one module. Helpers and constants it needs are defined in it, so the file reads on its own.
 

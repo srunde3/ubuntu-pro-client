@@ -5,7 +5,11 @@ import sys
 
 import pytest
 
-from pro_e2e.behave.command import build_command, exact_name_pattern
+from pro_e2e.behave.command import (
+    REQUIREMENTS,
+    build_command,
+    exact_name_pattern,
+)
 from pro_e2e.jobs.domain.jobs import Unit
 
 
@@ -33,10 +37,17 @@ def test_build_command_runs_one_release_on_one_machine_type(tmp_path):
     command = build_command(unit, report)
 
     assert command == [
-        "tox",
-        "-e",
-        "behave",
+        "uv",
+        "run",
+        "--no-project",
+        "--isolated",
+        "--python",
+        "/usr/bin/python3",
+        "--with-requirements",
+        str(REQUIREMENTS),
         "--",
+        "behave",
+        "-v",
         "features/cli/attach.feature",
         "--name",
         exact_name_pattern("Attach command"),
@@ -51,6 +62,12 @@ def test_build_command_runs_one_release_on_one_machine_type(tmp_path):
         "-f",
         "plain",
     ]
+
+
+def test_the_requirements_the_command_names_include_behave():
+    requirements = REQUIREMENTS.read_text(encoding="utf-8").splitlines()
+
+    assert "behave" in requirements
 
 
 @pytest.mark.integration

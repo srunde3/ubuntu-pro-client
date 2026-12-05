@@ -547,11 +547,10 @@ def test_run_job_builds_command(tmp_path):
     assert result["state"] == "running"
     assert "job_id" in result
     call = launcher.calls[0]
-    assert call["command"][:5] == [
-        "tox",
-        "-e",
+    behave = call["command"].index("behave")
+    assert call["command"][behave : behave + 3] == [
         "behave",
-        "--",
+        "-v",
         "features/cli/attach.feature",
     ]
     assert "--name" in call["command"]
@@ -1199,7 +1198,7 @@ def test_a_queued_job_s_row_has_its_place_in_the_queue(tmp_path):
     assert (row.queue_position, row.started_at, row.repo) == (1, None, None)
 
 
-def test_a_killed_job_is_interrupted_whatever_tox_returned(tmp_path):
+def test_a_killed_job_is_interrupted_whatever_its_command_returned(tmp_path):
     launched(tmp_path)
     launcher = FakeJobLauncher(tmp_path)
     launcher.finish(JOB_ID, returncode=0, killed=True)

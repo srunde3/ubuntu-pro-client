@@ -170,14 +170,14 @@ RESULT_BYTES = {
         "}\n",
     ),
     "could-not-start": (
-        start_failure("T1", "Could not start: no tox"),
+        start_failure("T1", "Could not start: no uv"),
         "{\n"
         '  "failures": [],\n'
         '  "finished_at": "T1",\n'
         '  "instances": [],\n'
         '  "killed": false,\n'
         '  "outcome": "error",\n'
-        '  "reason": "Could not start: no tox",\n'
+        '  "reason": "Could not start: no uv",\n'
         '  "returncode": null\n'
         "}\n",
     ),

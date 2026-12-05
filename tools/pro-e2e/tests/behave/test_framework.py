@@ -3,6 +3,7 @@
 import pytest
 
 from pro_e2e.behave import parser
+from pro_e2e.behave.command import build_command
 from pro_e2e.behave.framework import BehaveFramework, to_feature
 from pro_e2e.jobs.domain import catalog
 from pro_e2e.jobs.domain.jobs import Unit
@@ -141,10 +142,4 @@ def test_the_invocation_names_the_unit_s_own_instances(tmp_path):
             name="Attach on a machine -- @1.1 ubuntu release",
         )
     ]
-    assert invocation.command[:5] == [
-        "tox",
-        "-e",
-        "behave",
-        "--",
-        "./features/sample.feature",
-    ]
+    assert invocation.command == build_command(unit, tmp_path / "report.json")

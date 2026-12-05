@@ -1,10 +1,10 @@
 """A real campaign running real behave jobs.
 
-Everything below the campaign is genuine: tox starts, behave runs against the
-actual feature corpus, a JSON report lands on disk, and each job's own
-process starts the next queued job when it ends. While it waits, the test
-reconciles every half second, as the MCP server's timer does, which records
-outcomes and queues the campaign's next units.
+Everything below the campaign is genuine: uv starts behave, which runs
+against the actual feature corpus, a JSON report lands on disk, and each
+job's own process starts the next queued job when it ends. While it waits,
+the test reconciles every half second, as the MCP server's timer does, which
+records outcomes and queues the campaign's next units.
 
 ``features/_version.feature``'s attached-version scenario is used because it
 is cheap without a contract token: it carries ``@uses.config.contract_token``,
@@ -42,7 +42,7 @@ RELEASES = ["focal", "jammy", "noble"]
 LANES = 3
 CAMPAIGN_ID = "e2e-concurrency"
 
-# Three tox/behave starts, each of which installs into its own environment.
+# Three behave starts under uv; the first may build behave's environment.
 CAMPAIGN_TIMEOUT_SECONDS = 1800
 SAMPLE_INTERVAL_SECONDS = 0.5
 

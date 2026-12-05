@@ -7,7 +7,7 @@ from pro_e2e.jobs.domain.logs import select_log_lines
 
 class TestSelectLogLines:
     LINES = [
-        "tox preamble",
+        "Installed 145 packages in 180ms",
         "Given a machine ... error in 0.1s",
         "Traceback (most recent call last):",
         '  File "steps.py", line 4, in given',

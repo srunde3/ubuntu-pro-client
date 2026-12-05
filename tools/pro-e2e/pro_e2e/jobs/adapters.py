@@ -553,6 +553,7 @@ class LocalWorkspace:
         return result.stdout.strip()
 
     def _validated_repo_root(self, candidate: Path) -> Path:
+        # behave reads its settings from tox.ini's [behave] section.
         resolved = candidate.resolve()
         features_dir = resolved / "features"
         tox_file = resolved / "tox.ini"
