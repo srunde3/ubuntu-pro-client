@@ -1,6 +1,6 @@
 """Digesting the failures in behave's plain-formatter log."""
 
-from pro_e2e.behave.logs import digest_log
+from pro_e2e.behave.logs import FailingStep, digest_log, failing_steps
 from pro_e2e.jobs.domain.limits import (
     DIGEST_HEAD_LINES,
     DIGEST_MAX_LINE_CHARS,
@@ -160,3 +160,48 @@ class TestDigestLog:
 
         assert len(digest.errors) == DIGEST_MAX_REGIONS
         assert digest.errors_total == DIGEST_MAX_REGIONS + 2
+
+
+class TestFailingSteps:
+    """Each failing step line, with the whole region under it."""
+
+    STEP_ERROR = "    Given a machine ... error in 0.002s"
+    STEP_FAILED = "    Then it works ... failed in 0.001s"
+    # More lines than a digest keeps of one region, each longer than a
+    # digest keeps of one line.
+    LONG_TRACEBACK = [
+        "Traceback (most recent call last):",
+        *[
+            '  File "{}.py", line 1, in f'.format("x" * DIGEST_MAX_LINE_CHARS)
+            for _ in range(DIGEST_HEAD_LINES + DIGEST_TAIL_LINES + 1)
+        ],
+        "KeyError: 'base'",
+    ]
+
+    def test_each_failing_step_keeps_its_whole_region(self):
+        lines = [
+            "  Scenario: x",
+            self.STEP_ERROR,
+            *self.LONG_TRACEBACK,
+            "",
+            "  Scenario: y",
+            self.STEP_FAILED,
+            "",
+        ]
+
+        found = failing_steps(lines)
+
+        assert found == [
+            FailingStep(
+                StepRef(2, self.STEP_ERROR.strip()),
+                "error",
+                self.LONG_TRACEBACK,
+            ),
+            FailingStep(
+                StepRef(
+                    len(self.LONG_TRACEBACK) + 5, self.STEP_FAILED.strip()
+                ),
+                "failed",
+                [],
+            ),
+        ]

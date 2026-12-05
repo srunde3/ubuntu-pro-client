@@ -80,6 +80,9 @@ PASSED_WITH_A_SKIP = JobResult(
     ],
 )
 
+# A traceback's frames, without the exception line that repeats the message.
+TRACEBACK = 'Traceback (most recent call last):\n  File "steps.py", line 7'
+
 FAILED = JobResult(
     finished_at="T1",
     returncode=1,
@@ -96,7 +99,9 @@ FAILED = JobResult(
             instance="features/a.feature:12",
             step="Then it works",
             status="failed",
-            error_message="it did not",
+            message="it did not",
+            message_omitted=0,
+            traceback=TRACEBACK,
         )
     ],
 )
@@ -133,10 +138,13 @@ RESULT_BYTES = {
         "{\n"
         '  "failures": [\n'
         "    {\n"
-        '      "error_message": "it did not",\n'
         '      "instance": "features/a.feature:12",\n'
+        '      "message": "it did not",\n'
+        '      "message_omitted": 0,\n'
         '      "status": "failed",\n'
-        '      "step": "Then it works"\n'
+        '      "step": "Then it works",\n'
+        '      "traceback": "Traceback (most recent call last):'
+        '\\n  File \\"steps.py\\", line 7"\n'
         "    }\n"
         "  ],\n"
         '  "finished_at": "T1",\n'

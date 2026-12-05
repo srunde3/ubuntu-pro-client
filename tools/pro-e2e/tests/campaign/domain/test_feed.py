@@ -158,7 +158,14 @@ def test_a_finish_announces_its_outcome(outcome, kind):
 
 
 def test_a_failure_carries_its_failing_steps():
-    failure = Failure("Then it works", "failed", "it did not")
+    failure = Failure(
+        instance="features/a.feature:9",
+        step="Then it works",
+        status="failed",
+        message="it did not",
+        message_omitted=0,
+        traceback='Traceback (most recent call last):\n  File "steps.py"',
+    )
     records = [
         *RUNNING,
         finish(UNIT_A, JOB_A, Outcome.FAILED, failures=(failure,)),

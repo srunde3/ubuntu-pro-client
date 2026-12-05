@@ -30,6 +30,7 @@ from pro_e2e.campaign.domain.records import (
     StarvedRecord,
     Unit,
     UnitState,
+    cut_message,
     encode_record,
     parse_record,
 )
@@ -74,7 +75,12 @@ RECORD_OF_TYPE = {
         ),
         failures=(
             Failure(
-                "features/a.feature:9", "Then it works", "failed", "it did not"
+                "features/a.feature:9",
+                "Then it works",
+                "failed",
+                "it did not",
+                0,
+                'Traceback (most recent call last):\n  File "steps.py"',
             ),
         ),
     ),
@@ -122,6 +128,35 @@ def test_an_instance_with_an_unknown_status_is_refused():
 
     with pytest.raises(CampaignError, match="instance status"):
         parse_record(raw)
+
+
+@pytest.mark.parametrize("omitted", ["3", True, None], ids=repr)
+def test_a_failure_whose_omitted_count_is_not_an_int_is_refused(omitted):
+    raw = encode_record(RECORD_OF_TYPE[RecordType.FINISHED])
+    raw["failures"][0]["message_omitted"] = omitted
+
+    with pytest.raises(CampaignError):
+        parse_record(raw)
+
+
+# Characters an earlier copy already left out of a message.
+ALREADY_OMITTED = 4
+BOUND = 3
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        pytest.param("abc", ("abc", ALREADY_OMITTED), id="within-the-bound"),
+        pytest.param(
+            "abcdef", ("abc", ALREADY_OMITTED + 3), id="past-the-bound"
+        ),
+    ],
+)
+def test_a_cut_message_counts_what_it_left_out(message, expected):
+    cut = cut_message(message, ALREADY_OMITTED, BOUND)
+
+    assert cut == expected
 
 
 def test_an_intent_needs_a_command_as_its_cause():

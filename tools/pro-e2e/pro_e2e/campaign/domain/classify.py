@@ -4,10 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from pro_e2e.campaign.domain.events import (
-    MAX_EVENT_ERROR_CHARS,
-    MAX_EVENT_FAILURES,
-)
 from pro_e2e.campaign.domain.records import (
     Failure,
     FinishedRecord,
@@ -18,6 +14,11 @@ from pro_e2e.campaign.domain.records import (
 )
 
 JOB_FINISHED = "finished"
+
+
+# The record log is replayed on every campaign read and reconcile, so a
+# failure's record holds at most this much of its message.
+MAX_RECORD_MESSAGE_CHARS = 2000
 
 
 # A job that ended without a result: it was killed, or its process died.
@@ -55,19 +56,6 @@ class JobStatus:
     @property
     def ended(self) -> bool:
         return self.state in JOB_ENDED
-
-
-def _capped(failures: tuple[Failure, ...]) -> tuple[Failure, ...]:
-    """The first failing steps, enough to triage without the job's files."""
-    return tuple(
-        Failure(
-            instance=failure.instance,
-            step=failure.step,
-            status=failure.status,
-            error_message=failure.error_message[:MAX_EVENT_ERROR_CHARS],
-        )
-        for failure in failures[:MAX_EVENT_FAILURES]
-    )
 
 
 def classify_result(
@@ -111,5 +99,8 @@ def classify_result(
         at=at,
         reason=status.reason,
         instances=status.instances,
-        failures=_capped(status.failures),
+        failures=tuple(
+            failure.cut(MAX_RECORD_MESSAGE_CHARS)
+            for failure in status.failures
+        ),
     )

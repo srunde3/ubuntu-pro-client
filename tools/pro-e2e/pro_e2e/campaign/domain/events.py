@@ -10,6 +10,7 @@ from pro_e2e.campaign.domain.records import (
     CampaignState,
     Outcome,
     StringEnum,
+    cut_message,
 )
 
 
@@ -103,13 +104,6 @@ STATE_EVENT = {
 }
 
 
-# Enough of a failure to triage without fetching the job's report.
-MAX_EVENT_FAILURES = 3
-
-
-MAX_EVENT_ERROR_CHARS = 1200
-
-
 @dataclass(frozen=True)
 class Event:
     """A numbered event. ``seq`` is monotonic within one campaign."""
@@ -185,18 +179,18 @@ def unit_event_kind(outcome: str) -> str:
 
 
 def shorten_failures(data: dict[str, Any], chars: int) -> dict[str, Any]:
-    """A copy of an event body with each failure's message cut to ``chars``."""
+    """A copy of an event body with each failure's message cut to ``chars``,
+    counting what was cut in ``message_omitted``."""
     failures = data.get("failures")
-    if not isinstance(failures, list) or chars >= MAX_EVENT_ERROR_CHARS:
+    if not isinstance(failures, list):
         return dict(data)
-    return {
-        **data,
-        "failures": [
-            (
-                {**item, "error_message": str(item["error_message"])[:chars]}
-                if isinstance(item, dict) and "error_message" in item
-                else item
-            )
-            for item in failures
-        ],
-    }
+    return {**data, "failures": [_shortened(f, chars) for f in failures]}
+
+
+def _shortened(failure: Any, chars: int) -> Any:
+    if not isinstance(failure, dict) or "message" not in failure:
+        return failure
+    message, omitted = cut_message(
+        str(failure["message"]), int(failure["message_omitted"]), chars
+    )
+    return {**failure, "message": message, "message_omitted": omitted}

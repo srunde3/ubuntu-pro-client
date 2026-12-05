@@ -25,7 +25,7 @@ from pro_e2e.campaign.adapters import (
     TarBundleWriter,
     system_now,
 )
-from pro_e2e.campaign.domain.events import MAX_EVENT_ERROR_CHARS
+from pro_e2e.campaign.domain.classify import MAX_RECORD_MESSAGE_CHARS
 from pro_e2e.campaign.domain.records import Filters
 from pro_e2e.campaign.domain.schedule import ControlAction
 from pro_e2e.campaign.domain.state import GroupBy
@@ -505,7 +505,7 @@ def list_jobs(
         "machine_type and state (queued, running, finished, interrupted); "
         "limit "
         "caps the jobs listed, with total and truncated alongside. For "
-        "the cause behind an empty error_message, job_errors."
+        "the log around a failure, job_errors."
     )
 )
 def job_results(
@@ -985,13 +985,13 @@ def await_campaign_events(
     failure_chars: Annotated[
         int,
         Field(
-            default=MAX_EVENT_ERROR_CHARS,
+            default=MAX_RECORD_MESSAGE_CHARS,
             description=(
-                "Cut each failure's error_message to this many characters; "
-                "0 drops the messages, keeping step and status."
+                "Cut each failure's message to this many characters; "
+                "message_omitted counts what was cut."
             ),
         ),
-    ] = MAX_EVENT_ERROR_CHARS,
+    ] = MAX_RECORD_MESSAGE_CHARS,
 ) -> AwaitEventsResponse:
     _refuse_a_long_wait("timeout_seconds", timeout_seconds)
     return campaign_service().await_events(

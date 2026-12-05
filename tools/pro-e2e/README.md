@@ -364,6 +364,23 @@ A killed job has no outcome, and neither does one whose process died: both
 are interrupted. If reading the result itself fails, the outcome is `error`
 with the exception as the reason.
 
+Each of the `failures` is one failing step, split into two parts that
+together lose nothing:
+
+- `message`: what went wrong, such as an assertion's expected-against-actual
+  text, or the exception a step raised. The job's result keeps it whole.
+- `traceback`: every frame, from `Traceback (most recent call last):` to the
+  last frame. The final exception line repeats the message, so it is left
+  out.
+
+behave writes a step's text into its report only for a failed assertion.
+For any other exception in a step, the message and frames are read from the
+job's log, under the failing step.
+
+`message_omitted` counts the characters a bounded copy left out of
+`message`, and is 0 when the message is whole. A campaign's record of a
+failure holds at most 2,000 characters of its message.
+
 ## Testing
 
 Run the package tests:

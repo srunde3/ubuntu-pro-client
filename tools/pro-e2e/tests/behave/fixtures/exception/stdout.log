@@ -1,0 +1,37 @@
+
+  Scenario Outline: v1 unattended upgrades status -- @1.1 ubuntu release
+    Given a `bionic` `lxd-container` machine with ubuntu-advantage-tools installed ... error in 23.834s
+Traceback (most recent call last):
+  File "/repo/.tox/behave/lib/python3.12/site-packages/behave/model.py", line 1991, in run
+    match.run(runner.context)
+  File "/repo/.tox/behave/lib/python3.12/site-packages/behave/matchers.py", line 105, in run
+    self.func(context, *args, **kwargs)
+  File "features/steps/machines.py", line 212, in given_a_sut_machine
+    build_debs(
+  File "/repo/features/util.py", line 330, in build_debs
+    raise e
+  File "/repo/features/util.py", line 311, in build_debs
+    subprocess.run(
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['sbuild', '--no-run-lintian', '--resolve-alternatives', '--no-clean-source', '--build-dir', '/tmp/uaclient-behave/sbuild', '--arch', 'amd64', '-d', 'bionic', '/tmp/uaclient-behave/behave-ua-src']' returned non-zero exit status 1.
+
+
+  Scenario Outline: v1 unattended upgrades status -- @1.2 ubuntu release
+    Given a `bionic` `lxd-container` machine with ubuntu-advantage-tools installed ... error in 23.940s
+Traceback (most recent call last):
+  File "/repo/.tox/behave/lib/python3.12/site-packages/behave/model.py", line 1991, in run
+    match.run(runner.context)
+  File "/repo/.tox/behave/lib/python3.12/site-packages/behave/matchers.py", line 105, in run
+    self.func(context, *args, **kwargs)
+  File "features/steps/machines.py", line 212, in given_a_sut_machine
+    build_debs(
+  File "/repo/features/util.py", line 330, in build_debs
+    raise e
+  File "/repo/features/util.py", line 311, in build_debs
+    subprocess.run(
+  File "/usr/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['sbuild', '--no-run-lintian', '--resolve-alternatives', '--no-clean-source', '--build-dir', '/tmp/uaclient-behave/sbuild', '--arch', 'amd64', '-d', 'bionic', '/tmp/uaclient-behave/behave-ua-src']' returned non-zero exit status 1.
+
+

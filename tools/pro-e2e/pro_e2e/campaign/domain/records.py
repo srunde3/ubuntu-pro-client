@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import difflib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -176,7 +176,18 @@ FINISHED_FIELDS = (
 )
 
 
-FAILURE_FIELDS = ("instance", "step", "status", "error_message")
+FAILURE_FIELDS = (
+    "instance",
+    "step",
+    "status",
+    "message",
+    "message_omitted",
+    "traceback",
+)
+
+
+# The text fields of a failure; ``message_omitted`` is a count.
+FAILURE_TEXT_FIELDS = ("instance", "step", "status", "message", "traceback")
 
 
 INSTANCE_FIELDS = ("id", "name", "status", "reason")
@@ -337,21 +348,42 @@ class InstanceResult:
         }
 
 
+def cut_message(message: str, omitted: int, chars: int) -> tuple[str, int]:
+    """A message cut to at most ``chars``, and the count of characters left
+    out of it, adding to those already left out."""
+    if len(message) <= chars:
+        return message, omitted
+    return message[:chars], omitted + len(message) - chars
+
+
 @dataclass(frozen=True)
 class Failure:
-    """One failing step of an instance, as the job's result gave it."""
+    """One failing step of an instance, as the job's result gave it, with
+    an excerpt of its message. ``message_omitted`` counts the characters
+    the excerpt left out, 0 when the message is whole."""
 
     instance: str
     step: str
     status: str
-    error_message: str = ""
+    message: str
+    message_omitted: int
+    traceback: str
 
-    def as_dict(self) -> dict[str, str]:
+    def cut(self, chars: int) -> Failure:
+        """This failure with its message cut to at most ``chars``."""
+        message, omitted = cut_message(
+            self.message, self.message_omitted, chars
+        )
+        return replace(self, message=message, message_omitted=omitted)
+
+    def as_dict(self) -> dict[str, Any]:
         return {
             "instance": self.instance,
             "step": self.step,
             "status": self.status,
-            "error_message": self.error_message,
+            "message": self.message,
+            "message_omitted": self.message_omitted,
+            "traceback": self.traceback,
         }
 
 
@@ -360,8 +392,8 @@ class FinishedRecord:
     """That job ended, and what it established.
 
     ``reason`` says why the outcome is ``error``. ``instances`` are the
-    unit's own, as the job decided them; ``failures`` carries the first
-    failing steps, so a failure can be judged without the job's report.
+    unit's own, as the job decided them; ``failures`` carries every failing
+    step, so a failure can be judged without the job's report.
     """
 
     unit: Unit
@@ -684,8 +716,13 @@ def _parse_finished(body: dict[str, Any]) -> FinishedRecord:
     parsed = []
     for raw in failures:
         failure = require_fields(raw, FAILURE_FIELDS, "failure")
-        if not all(isinstance(failure[f], str) for f in FAILURE_FIELDS):
-            raise CampaignError("failure fields must be strings")
+        if not all(isinstance(failure[f], str) for f in FAILURE_TEXT_FIELDS):
+            raise CampaignError("failure text fields must be strings")
+        omitted = failure["message_omitted"]
+        if isinstance(omitted, bool) or not isinstance(omitted, int):
+            raise CampaignError(
+                "failure field 'message_omitted' must be an int"
+            )
         parsed.append(Failure(**failure))
     instances = body["instances"]
     if not isinstance(instances, list):

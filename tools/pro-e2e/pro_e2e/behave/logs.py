@@ -1,7 +1,7 @@
 """Reading behave's plain-formatter log: the failures in it, in order."""
 
 import re
-from typing import Sequence
+from typing import NamedTuple, Sequence
 
 from pro_e2e.jobs.domain.limits import (
     DIGEST_HEAD_LINES,
@@ -14,7 +14,7 @@ from pro_e2e.jobs.domain.logs import LogDigest, LogRegion, LogSummary, StepRef
 
 _STEP_RESULT = re.compile(
     r"^\s+(?:Given|When|Then|And|But) .* \.\.\. "
-    r"(?:failed|error|hook_error|undefined) in [\d.]+s$"
+    r"(?P<status>failed|error|hook_error|undefined) in [\d.]+s$"
 )
 
 
@@ -108,6 +108,42 @@ def _raised(lines: Sequence[str]) -> str:
     return _clip(lines[-1]) if lines else ""
 
 
+class FailingStep(NamedTuple):
+    """A failing step line, with its status and the raw lines of the first
+    failure region under it (empty when the log shows none)."""
+
+    step: StepRef
+    status: str
+    region: list[str]
+
+
+def failing_steps(lines: Sequence[str]) -> list[FailingStep]:
+    """Every failing step line in the log, in order, each with the whole
+    text of the first failure region tied to it."""
+    regions: dict[int, LogRegion] = {}
+    for region in _scan(lines)[0]:
+        if region.step is not None:
+            regions.setdefault(region.step.line, region)
+    found = []
+    for index, line in enumerate(lines):
+        match = _STEP_RESULT.match(line)
+        if not match:
+            continue
+        under = regions.get(index + 1)
+        found.append(
+            FailingStep(
+                StepRef(index + 1, line.strip()),
+                match.group("status"),
+                (
+                    list(lines[under.first_line - 1 : under.last_line])
+                    if under is not None
+                    else []
+                ),
+            )
+        )
+    return found
+
+
 def digest_log(lines: Sequence[str]) -> LogDigest:
     """Pull the failures out of a behave log, in the order they happened.
 
@@ -115,6 +151,21 @@ def digest_log(lines: Sequence[str]) -> LogDigest:
     new scenario starts. The behave summary block and the last few lines
     come along so a run that never reached behave is still diagnosable.
     """
+    regions, summary = _scan(lines)
+    return LogDigest(
+        total_lines=len(lines),
+        finished=summary is not None,
+        errors=regions[:DIGEST_MAX_REGIONS],
+        errors_total=len(regions),
+        summary=summary,
+        tail="\n".join(_clip(line) for line in lines[-DIGEST_TAIL:]),
+    )
+
+
+def _scan(
+    lines: Sequence[str],
+) -> tuple[list[LogRegion], LogSummary | None]:
+    """Every failure region in the log, and behave's summary block."""
     total = len(lines)
     regions: list[LogRegion] = []
     summary: LogSummary | None = None
@@ -197,12 +248,4 @@ def digest_log(lines: Sequence[str]) -> LogDigest:
                 index = end + 1
                 continue
         index += 1
-
-    return LogDigest(
-        total_lines=total,
-        finished=summary is not None,
-        errors=regions[:DIGEST_MAX_REGIONS],
-        errors_total=len(regions),
-        summary=summary,
-        tail="\n".join(_clip(line) for line in lines[-DIGEST_TAIL:]),
-    )
+    return regions, summary

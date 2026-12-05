@@ -1,0 +1,50 @@
+[
+ {
+  "keyword": "Feature",
+  "name": "api.u.unattended_upgrades.status.v1",
+  "location": "features/api/unattended_upgrades.feature:1",
+  "status": "error",
+  "elements": [
+   {
+    "type": "scenario",
+    "keyword": "Scenario Outline",
+    "name": "v1 unattended upgrades status -- @1.1 ubuntu release",
+    "tags": [],
+    "location": "features/api/unattended_upgrades.feature:251",
+    "steps": [
+     {
+      "keyword": "Given",
+      "step_type": "given",
+      "name": "a `bionic` `lxd-container` machine with ubuntu-advantage-tools installed",
+      "location": "features/api/unattended_upgrades.feature:4",
+      "result": {
+       "status": "error",
+       "duration": 23.8341646194458
+      }
+     }
+    ],
+    "status": "error"
+   },
+   {
+    "type": "scenario",
+    "keyword": "Scenario Outline",
+    "name": "v1 unattended upgrades status -- @1.2 ubuntu release",
+    "tags": [],
+    "location": "features/api/unattended_upgrades.feature:252",
+    "steps": [
+     {
+      "keyword": "Given",
+      "step_type": "given",
+      "name": "a `bionic` `lxd-container` machine with ubuntu-advantage-tools installed",
+      "location": "features/api/unattended_upgrades.feature:4",
+      "result": {
+       "status": "error",
+       "duration": 23.94012975692749
+      }
+     }
+    ],
+    "status": "error"
+   }
+  ]
+ }
+]

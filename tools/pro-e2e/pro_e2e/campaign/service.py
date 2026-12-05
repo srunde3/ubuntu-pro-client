@@ -28,9 +28,8 @@ from pro_e2e.campaign.domain.bundle import (
     BundleEntry,
     job_ids,
 )
-from pro_e2e.campaign.domain.classify import KILLED
+from pro_e2e.campaign.domain.classify import KILLED, MAX_RECORD_MESSAGE_CHARS
 from pro_e2e.campaign.domain.events import (
-    MAX_EVENT_ERROR_CHARS,
     event_matches,
     expand_event_kinds,
     shorten_failures,
@@ -578,7 +577,7 @@ class CampaignService:
         kinds: Sequence[str] = (),
         limit: int = DEFAULT_EVENTS_LIMIT,
         timeout: float = 0.0,
-        failure_chars: int = MAX_EVENT_ERROR_CHARS,
+        failure_chars: int = MAX_RECORD_MESSAGE_CHARS,
     ) -> AwaitEventsResponse:
         """Return events after ``since_seq``, waiting up to ``timeout``.
 
@@ -586,8 +585,8 @@ class CampaignService:
         means everything. A timeout returns an empty batch rather than an
         error, and the campaign summary comes back either way, so a quiet
         stretch still tells the caller where things stand. ``failure_chars``
-        shortens the error messages a ``unit.failed`` event carries; the
-        recorded failure keeps them whole.
+        shortens the messages a ``unit.failed`` event carries, counting
+        what it cut in each failure's ``message_omitted``.
 
         The events are derived from the campaign's records on every read,
         so ``seq`` numbers the same events the same way across restarts.

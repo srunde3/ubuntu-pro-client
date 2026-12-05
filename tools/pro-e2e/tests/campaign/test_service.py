@@ -509,6 +509,11 @@ class TestUnitHistory:
         assert result.limit_clamped
 
 
+# Any lengths: a message, and a shorter cut of it.
+WHOLE = 50
+SHORT = 5
+
+
 class TestAwaitEvents:
     def test_failure_messages_can_be_shortened_on_read(self, service, store):
         create(service)
@@ -526,7 +531,12 @@ class TestAwaitEvents:
                     at=AT,
                     failures=(
                         Failure(
-                            "features/a.feature:9", "s", "failed", "x" * 50
+                            instance="features/a.feature:9",
+                            step="s",
+                            status="failed",
+                            message="x" * WHOLE,
+                            message_omitted=0,
+                            traceback="",
                         ),
                     ),
                 ),
@@ -534,15 +544,19 @@ class TestAwaitEvents:
         )
 
         short = service.await_events(
-            campaign_id="1234567", kinds=["unit.failed"], failure_chars=5
+            campaign_id="1234567", kinds=["unit.failed"], failure_chars=SHORT
         )
         whole = service.await_events(
             campaign_id="1234567", kinds=["unit.failed"]
         )
 
-        assert short.events[0].data["failures"][0]["error_message"] == "xxxxx"
-        assert len(whole.events[0].data["failures"][0]["error_message"]) == 50
-        assert short.events[0].data["failures"][0]["step"] == "s"
+        (cut,) = short.events[0].data["failures"]
+        (kept,) = whole.events[0].data["failures"]
+        assert (cut["message"], cut["message_omitted"]) == (
+            "x" * SHORT,
+            WHOLE - SHORT,
+        )
+        assert (kept["message"], kept["message_omitted"]) == ("x" * WHOLE, 0)
 
     def test_creating_a_campaign_announces_it(self, service):
         create(service, install_from="proposed", max_jobs={Pool.LXD: 4})

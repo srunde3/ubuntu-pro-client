@@ -39,7 +39,9 @@ def seen(instance, status, reason=""):
                 instance=instance.id,
                 step="Then it works",
                 status="failed",
-                error_message="it did not",
+                message="it did not",
+                message_omitted=0,
+                traceback="",
             ),
         )
     return ObservedInstance(

@@ -60,6 +60,8 @@ from tests.conftest import (
 UNIT_A = Unit("features/a.feature", "A", "jammy", "lxd-container")
 UNIT_B = Unit("features/b.feature", "B", "noble", "lxd-vm")
 AT = "2026-09-12T12:00:00Z"
+# A failure's traceback frames, as a job's result holds them.
+TRACEBACK = 'Traceback (most recent call last):\n  File "steps.py", line 7'
 
 
 def header(**overrides):
@@ -724,7 +726,9 @@ class TestServiceJobRunner:
                     instance="features/a.feature:9",
                     step="Then it works",
                     status="failed",
-                    error_message="it did not",
+                    message="it did not",
+                    message_omitted=0,
+                    traceback=TRACEBACK,
                 )
             ],
         )
@@ -747,7 +751,9 @@ class TestServiceJobRunner:
                     instance="features/a.feature:9",
                     step="Then it works",
                     status="failed",
-                    error_message="it did not",
+                    message="it did not",
+                    message_omitted=0,
+                    traceback=TRACEBACK,
                 ),
             ),
         )

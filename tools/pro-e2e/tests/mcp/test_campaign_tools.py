@@ -639,7 +639,7 @@ async def test_retry_units_requeues_a_failure(repo, jobs):
             {
                 "step": "Then it works",
                 "status": "failed",
-                "error_message": "it did not",
+                "message": "it did not",
             }
         ],
     )

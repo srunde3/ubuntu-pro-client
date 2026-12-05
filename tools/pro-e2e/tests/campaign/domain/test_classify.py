@@ -5,12 +5,9 @@ import pytest
 from pro_e2e.campaign.domain.classify import (
     DIED,
     INTERRUPTIONS,
+    MAX_RECORD_MESSAGE_CHARS,
     JobStatus,
     classify_result,
-)
-from pro_e2e.campaign.domain.events import (
-    MAX_EVENT_ERROR_CHARS,
-    MAX_EVENT_FAILURES,
 )
 from pro_e2e.campaign.domain.records import (
     Failure,
@@ -47,12 +44,17 @@ def finished(outcome, job_id="job1", reason="", failures=()):
     )
 
 
-def failure(n, message="it did not"):
+TRACEBACK = 'Traceback (most recent call last):\n  File "steps.py", line 1'
+
+
+def failure(n, message="it did not", omitted=0):
     return Failure(
         instance=ROW.id,
         step="step {}".format(n),
         status="failed",
-        error_message=message,
+        message=message,
+        message_omitted=omitted,
+        traceback=TRACEBACK,
     )
 
 
@@ -81,24 +83,44 @@ def test_the_attempt_keeps_the_job_s_reason_and_instances():
     assert (classified.reason, classified.instances) == (JOB_REASON, (ROW,))
 
 
-def test_the_attempt_keeps_the_first_failing_steps():
-    failures = [failure(n) for n in range(MAX_EVENT_FAILURES + 2)]
+# Any number above one: every failing step is kept, however many.
+FAILING_STEPS = 5
+
+
+def test_the_attempt_keeps_every_failing_step():
+    failures = [failure(n) for n in range(FAILING_STEPS)]
 
     classified = classify_result(
         UNIT_A, finished("failed", failures=failures), AT
     )
 
-    assert classified.failures == tuple(failures[:MAX_EVENT_FAILURES])
+    assert classified.failures == tuple(failures)
 
 
-def test_a_long_failure_message_is_cut():
-    long = failure(1, "x" * (MAX_EVENT_ERROR_CHARS + 1))
+# Any count: how much of the message is past the record's bound.
+PAST_THE_BOUND = 7
+
+
+def test_a_long_message_is_cut_to_an_excerpt_that_counts_what_it_left_out():
+    message = "x" * (MAX_RECORD_MESSAGE_CHARS + PAST_THE_BOUND)
 
     classified = classify_result(
-        UNIT_A, finished("failed", failures=[long]), AT
+        UNIT_A, finished("failed", failures=[failure(1, message)]), AT
     )
 
-    assert len(classified.failures[0].error_message) == MAX_EVENT_ERROR_CHARS
+    assert classified.failures == (
+        failure(1, "x" * MAX_RECORD_MESSAGE_CHARS, omitted=PAST_THE_BOUND),
+    )
+
+
+def test_a_message_within_the_bound_is_whole():
+    message = "x" * MAX_RECORD_MESSAGE_CHARS
+
+    classified = classify_result(
+        UNIT_A, finished("failed", failures=[failure(1, message)]), AT
+    )
+
+    assert classified.failures == (failure(1, message),)
 
 
 @pytest.mark.parametrize("outcome", ["bogus", None], ids=repr)

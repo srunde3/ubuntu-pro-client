@@ -781,7 +781,7 @@ class TestEvents:
                 {
                     "step": "Then it works",
                     "status": "failed",
-                    "error_message": "it did not",
+                    "message": "it did not",
                 }
             ],
         )
@@ -790,7 +790,7 @@ class TestEvents:
         (failed,) = events.read(CAMPAIGN, kinds=["unit.failed"])
 
         assert failed.data["failures"][0]["step"] == "Then it works"
-        assert failed.data["failures"][0]["error_message"] == "it did not"
+        assert failed.data["failures"][0]["message"] == "it did not"
 
     def test_an_error_is_announced_with_its_reason(
         self, campaigns, store, events, jobs

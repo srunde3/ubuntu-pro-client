@@ -206,12 +206,20 @@ class InstanceResult(BaseModel):
 
 
 class Failure(BaseModel):
-    """One failing step of an instance."""
+    """One failing step of an instance.
+
+    ``message`` says what went wrong. ``traceback`` holds every frame that
+    led to it, without the final exception line, which repeats the message.
+    ``message_omitted`` counts the characters a bounded copy left out of
+    ``message``; it is 0 when the message is whole, as in ``result.json``.
+    """
 
     instance: str
     step: str
     status: str
-    error_message: str
+    message: str
+    message_omitted: int
+    traceback: str
 
 
 class JobResult(BaseModel):

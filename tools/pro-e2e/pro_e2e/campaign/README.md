@@ -23,7 +23,7 @@ record types:
 | `campaign` | once, in `campaign.json` | how the campaign was built: scope, checkout, install source, max jobs |
 | `plan` | once per unit, in `campaign.json` | this unit is in scope |
 | `started` | a job is queued for the unit | which job, and what it installs from |
-| `finished` | that job ends | what it established: `passed`, `failed`, `skipped` or `error`; the first failing steps; and, for a result that could not be classified, the `reason` |
+| `finished` | that job ends | what it established: `passed`, `failed`, `skipped` or `error`; every failing step; and, for a result that could not be classified, the `reason` |
 | `interrupted` | the job is killed, or its process dies | the job ended without an outcome, and why: `killed` or `died` |
 | `intent` | `run`, `pause` or `retry_units` | what the caller asked the campaign to do: `run` or `hold` |
 | `retry` | `retry_units` | someone asked for another go at a unit |
@@ -206,7 +206,10 @@ Each job covers exactly one unit and decides that unit's result when it
 ends (see "A job's result" in the tool's README). Reconcile records a
 finished job's result as the outcome of one attempt, as it stands: the
 `outcome`, the `reason` an `error` is an error, the unit's `instances`, and
-the first failing steps, each naming its instance.
+every failing step, each naming its instance. A failure's record keeps its
+traceback whole and at most 2,000 characters of its message, with
+`message_omitted` counting the characters left out, because the record log
+is replayed on every campaign read and reconcile.
 
 An `interrupted` job, killed or dead, closes its attempt as `interrupted`
 with that reason. It has no outcome, so the unit runs again while the
@@ -281,9 +284,10 @@ every response -- and `*` is everything. The MCP tool defaults to
 rather than quietly matching nothing, because a typo would otherwise look
 like a campaign that never emits.
 
-A `unit.failed` event carries the failing steps and their messages, so a
-failure can be judged without fetching the job's report; `failure_chars`
-shortens the messages on read for a caller that only wants to skim. A
+A `unit.failed` event carries the failing steps, their messages and their
+tracebacks, so a failure can be judged without fetching the job's report;
+`failure_chars` shortens the messages on read for a caller that only wants
+to skim, counting what it cut in `message_omitted`. A
 `unit.errored` event carries the reason the outcome is an error.
 
 Events are not stored. Each read derives them from the campaign's records,

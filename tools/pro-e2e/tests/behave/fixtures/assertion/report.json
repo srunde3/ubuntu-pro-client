@@ -1,0 +1,53 @@
+[
+ {
+  "keyword": "Feature",
+  "name": "CLI security-status command",
+  "location": "features/cli/security_status.feature:1",
+  "status": "failed",
+  "elements": [
+   {
+    "type": "scenario",
+    "keyword": "Scenario Outline",
+    "name": "Pass custom APT configuration to the Client for updates information -- @1.1 ubuntu release",
+    "tags": [],
+    "location": "features/cli/security_status.feature:1302",
+    "steps": [
+     {
+      "keyword": "And",
+      "step_type": "when",
+      "name": "I apt install `base-files=9.4ubuntu4 wget=1.17.1-1ubuntu1`",
+      "location": "features/cli/security_status.feature:1209",
+      "result": {
+       "status": "failed",
+       "duration": 21.42333221435547,
+       "error_message": [
+        "ASSERT FAILED: ",
+        "Expected: <0>",
+        "     but: was <100>",
+        "",
+        "Traceback (most recent call last):",
+        "  File \"/repo/.tox/behave/lib/python3.12/site-packages/behave/model.py\", line 1991, in run",
+        "    match.run(runner.context)",
+        "  File \"/repo/.tox/behave/lib/python3.12/site-packages/behave/matchers.py\", line 105, in run",
+        "    self.func(context, *args, **kwargs)",
+        "  File \"/repo/features/steps/packages.py\", line 133, in when_i_apt_install",
+        "    when_i_retry_run_command(",
+        "  File \"/repo/features/steps/shell.py\", line 45, in when_i_retry_run_command",
+        "    assert_that(context.process.returncode, equal_to(0))",
+        "  File \"/repo/.tox/behave/lib/python3.12/site-packages/hamcrest/core/assert_that.py\", line 58, in assert_that",
+        "    _assert_match(actual=actual_or_assertion, matcher=matcher, reason=reason)",
+        "  File \"/repo/.tox/behave/lib/python3.12/site-packages/hamcrest/core/assert_that.py\", line 73, in _assert_match",
+        "    raise AssertionError(description)",
+        "AssertionError: ",
+        "Expected: <0>",
+        "     but: was <100>",
+        ""
+       ]
+      }
+     }
+    ],
+    "status": "failed"
+   }
+  ]
+ }
+]

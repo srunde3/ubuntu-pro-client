@@ -923,7 +923,9 @@ FAILURE = Failure(
     instance="features/cli/attach.feature:10",
     step="Then it works",
     status="failed",
-    error_message="boom",
+    message="boom",
+    message_omitted=0,
+    traceback="",
 )
 
 
@@ -1333,7 +1335,7 @@ def test_get_results_reports_one_result_per_job(tmp_path):
     assert job["state"] == "finished"
     assert (job["release"], job["machine_type"]) == ("resolute", "lxd-vm")
     assert job["outcome"] == "failed"
-    assert job["failures"][0]["error_message"] == "boom"
+    assert job["failures"][0]["message"] == "boom"
 
 
 def test_get_results_filters_by_feature_file_newest_first(tmp_path):

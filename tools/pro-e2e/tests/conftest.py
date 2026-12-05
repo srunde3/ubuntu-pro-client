@@ -404,7 +404,15 @@ def job_result(outcome="passed", job_id="job", failures=(), reason=""):
         outcome=outcome,
         reason=reason,
         failures=tuple(
-            CampaignFailure(**{"instance": "", **raw}) for raw in failures
+            CampaignFailure(
+                **{
+                    "instance": "",
+                    "message_omitted": 0,
+                    "traceback": "",
+                    **raw,
+                }
+            )
+            for raw in failures
         ),
     )
 

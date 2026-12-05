@@ -1,5 +1,5 @@
 """Reading a behave job: each run its JSON report shows, and its log's
-skip reasons and hook errors."""
+skip reasons, hook errors and the failures the report has no text for."""
 
 import json
 import re
@@ -7,7 +7,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any, Sequence
 
-from pro_e2e.behave.logs import digest_log
+from pro_e2e.behave.logs import FailingStep, digest_log, failing_steps
 from pro_e2e.jobs.domain.results import ObservedInstance
 from pro_e2e.jobs.messages import Failure, InstanceStatus
 
@@ -23,7 +23,9 @@ STATUS_OF = {
 # The step statuses a failing step reports.
 FAILING_STEP_STATUSES = frozenset({"failed", "error", "undefined"})
 
-MAX_ERROR_MESSAGE_CHARS = 2000
+_TRACEBACK_START = "Traceback (most recent call last):"
+
+_FRAME = '  File "'
 
 # behave logs why it skipped each run: "SKIP Scenario <name>: <reason>".
 _SKIP_LINE = re.compile(r"SKIP Scenario (?P<rest>.*)$")
@@ -64,22 +66,83 @@ def _skip_reasons(
     return reasons
 
 
-def _failures(instance: str, element: dict[str, Any]) -> list[Failure]:
+def split_failure(text: str) -> tuple[str, str]:
+    """A failure's text as its message and its traceback's frames.
+
+    The traceback runs from its first line to the end of its last frame,
+    chained exceptions included. The message is the text before the
+    traceback, such as behave's ``ASSERT FAILED`` block, or else the
+    exception raised after the last frame. Either way the final exception
+    line repeats the message, so it is not kept twice.
+    """
+    lines = text.split("\n")
+    start = next(
+        (
+            i
+            for i, line in enumerate(lines)
+            if line.startswith(_TRACEBACK_START)
+        ),
+        None,
+    )
+    if start is None:
+        return text.strip(), ""
+    end = start + 1
+    for position in range(start, len(lines)):
+        if lines[position].startswith(_FRAME):
+            end = position + 1
+            while end < len(lines) and lines[end].startswith(" "):
+                end += 1
+    before = "\n".join(lines[:start]).strip()
+    raised = "\n".join(lines[end:]).strip()
+    return before or raised, "\n".join(lines[start:end])
+
+
+class _LogSteps:
+    """The log's failing steps, taken in order as the report's steps
+    claim them."""
+
+    def __init__(self, steps: Sequence[FailingStep]) -> None:
+        self._steps = list(steps)
+        self._next = 0
+
+    def claim(self, keyword: str, name: str, status: str) -> list[str]:
+        """The region under the next log step that is this one, or []."""
+        text = "{} {} ... {} in ".format(keyword, name, status)
+        for position in range(self._next, len(self._steps)):
+            if self._steps[position].step.text.startswith(text):
+                self._next = position + 1
+                return self._steps[position].region
+        return []
+
+
+def _failures(
+    instance: str, element: dict[str, Any], log: _LogSteps
+) -> list[Failure]:
+    """Each failing step. behave writes a message only for a failed
+    assertion; any other exception's text is read from the log."""
     failures = []
     for step in element.get("steps") or []:
         result = step.get("result") or {}
         status = str(result.get("status", ""))
-        if status in FAILING_STEP_STATUSES:
-            failures.append(
-                Failure(
-                    instance=instance,
-                    step=str(step.get("name", "")),
-                    status=status,
-                    error_message=_error_message(result)[
-                        :MAX_ERROR_MESSAGE_CHARS
-                    ].strip(),
-                )
+        if status not in FAILING_STEP_STATUSES:
+            continue
+        name = str(step.get("name", ""))
+        text = _error_message(result)
+        if not text:
+            text = "\n".join(
+                log.claim(str(step.get("keyword", "")), name, status)
             )
+        message, traceback = split_failure(text)
+        failures.append(
+            Failure(
+                instance=instance,
+                step=name,
+                status=status,
+                message=message,
+                message_omitted=0,
+                traceback=traceback,
+            )
+        )
     return failures
 
 
@@ -96,7 +159,8 @@ def observe(report: Path, log: Path) -> list[ObservedInstance] | None:
 
     A run is identified by its location, ``<feature>:<line>``. A run whose
     status says the test machinery broke takes its reason from the log's
-    first hook error, when it shows one.
+    first hook error, when it shows one. A failing step's message and
+    traceback are kept whole.
     """
     data = read_report(report)
     if data is None:
@@ -109,6 +173,7 @@ def observe(report: Path, log: Path) -> list[ObservedInstance] | None:
         if isinstance(element, dict) and element.get("type") == "scenario"
     ]
     lines = read_log(log)
+    log_steps = _LogSteps(failing_steps(lines))
     skips = _skip_reasons(lines, [str(e.get("name", "")) for e in elements])
     hook_errors = [
         region.exception
@@ -136,7 +201,7 @@ def observe(report: Path, log: Path) -> list[ObservedInstance] | None:
                 name=name,
                 status=status,
                 reason=reason,
-                failures=tuple(_failures(id, element)),
+                failures=tuple(_failures(id, element, log_steps)),
             )
         )
     return observed
