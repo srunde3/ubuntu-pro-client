@@ -281,7 +281,7 @@ class CampaignService:
         """Ask for another attempt at units that already had one, and run.
 
         With no state filter this selects the problem states -- failed,
-        skipped and errored -- because those are what a rerun is usually
+        skipped and error -- because those are what a rerun is usually
         for. Name a state explicitly to retry something else, including a
         unit that passed. Units in flight are never selected; they are
         already being attempted.

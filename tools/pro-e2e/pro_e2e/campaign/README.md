@@ -359,7 +359,7 @@ evidence is final, so it gates export, and when a watcher can stop. It is not
 terminal: `retry_units` on a complete campaign gives it work and sets it
 running.
 
-Reconcile never retries. A unit that failed, was skipped, or errored stays
+Reconcile never retries. A unit in state `failed`, `skipped` or `error` stays
 that way until someone asks for another attempt, because judging a failure
 flaky-or-real is not something an unattended loop should decide. A `retry`
 record makes the unit queueable until its next attempt starts; the file still

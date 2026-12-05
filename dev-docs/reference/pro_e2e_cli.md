@@ -199,7 +199,7 @@ characters other than letters, digits, `.`, `_` and `-`.
   interrupted.
 * `campaign retry --campaign-id ID [--reason TEXT]`: Ask for another
   attempt at units that already had one, and set the intent to run. With no
-  `--state`, it selects the failed, skipped and errored units. Takes the
+  `--state`, it selects the units in state `failed`, `skipped` or `error`. Takes the
   same filters as `campaign status`.
 
 `run`, `pause` and `retry` need the checkout, so they refuse a campaign

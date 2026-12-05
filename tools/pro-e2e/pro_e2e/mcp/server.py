@@ -1009,7 +1009,7 @@ def await_campaign_events(
         "Ask for another attempt at units that already had one. Nothing "
         "re-runs a non-passing unit on its own, so this is the only way a "
         "failure gets retried. With no state filter it selects the problem "
-        "states -- failed, skipped and errored; name a state to retry "
+        "states -- failed, skipped and error; name a state to retry "
         "something else, including one that passed. Units in flight are "
         "never selected. A retry always sets the campaign's intent to run, "
         "whatever its state, so the selected units start at once."
@@ -1030,7 +1030,7 @@ def retry_units(
         Field(
             description=(
                 "Only units in these states. Defaults to failed, skipped "
-                "and errored."
+                "and error."
             ),
         ),
     ] = [],
