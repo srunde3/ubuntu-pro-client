@@ -10,6 +10,7 @@ Each decision has an ID that stays fixed. Where a review doc gave it an ID first
 | DEC-02 | MCP is served over streamable HTTP only. | One transport. Under stdio, a job's child process could read MCP protocol bytes from the stdin it inherited. | R9 |
 | DEC-03 | Nothing long-lived drives jobs or campaigns. Reconcile works from files, and every front-end command, the server's timer and each job's own process run it. Several servers and CLIs may share a state directory. | Work finishes with nothing driving it, and there is no in-memory state to recover after a crash. Recovery means reading the files and locks of live jobs. | R5 |
 | DEC-04 | Crash-first: each fact is written once, whole, by rename. A process that dies leaves no fact, and the absence reads as interrupted. | The state is correct after any crash, with no recovery code. The user will not trade this model away. | Q3 |
+| DEC-43 | The CLI launches jobs and drives campaigns as the server does. It takes lanes from the same pool, through the same reconcile. | A person or a script can do everything an agent can, with or without a server running. | R7 |
 
 ## A job is one unit, kept in files
 
@@ -18,8 +19,10 @@ Each decision has an ID that stays fixed. Where a review doc gave it an ID first
 | DEC-05 | A job runs exactly one unit, selected exactly. A selection that matches no unit, or more than one, is refused, for one-off jobs and campaign units alike. | A result belongs to one unit, with nothing else mixed in. | R3 |
 | DEC-06 | Lanes belong to the server, and one-off jobs and campaigns share them. A lane is a lock file the job process holds. Max jobs per pool is checkout config. | Capacity is shared across processes through the kernel, with nothing held in memory. | R4 |
 | DEC-07 | A killed job is interrupted (`killed`), and a job whose process died is interrupted (`died`). Neither is an error. | Neither established anything about the unit, so a campaign queues the unit again. | review vocabulary |
+| DEC-44 | `kill_job` stops the job's process tree and nothing else. The job process passes SIGTERM to tox's process group, so pycloudlib deletes the machines it made. The tool never removes LXD or cloud machines itself. | Removing infrastructure is pycloudlib's business. A tool that deletes machines could delete ones it did not make. | R12 |
 | DEC-08 | Job settings have one interface: `config.json` in the state directory, set with `pro-e2e config`, secrets included and never shown. A job drops every inherited `UACLIENT_BEHAVE_*` variable. | A job must not depend on who starts it. | p4 design |
 | DEC-09 | The job layer knows nothing of campaigns. A job's own process reconciles jobs only. | The job service stays usable on its own, and campaigns can be lifted out. | |
+| DEC-45 | One-off jobs are first-class, beside campaigns. Both queue jobs through one launcher and take lanes from one pool. | An agent checking one fix needs one unit run, not a campaign. Sharing the launcher and lanes keeps the two from competing for capacity unseen. | R11 |
 
 ## A campaign writes its intent and derives the rest
 
@@ -29,7 +32,9 @@ Each decision has an ID that stays fixed. Where a review doc gave it an ID first
 | DEC-11 | The commands are `run`, `pause` (optionally killing what is in flight) and `retry`, which always sets the intent to run. There is no cancel and no terminal state. | Intent is the only state written, so three commands cover every change, and a complete campaign can still be retried. | review state model |
 | DEC-12 | A unit with a problem outcome is run again only when someone asks. | Judging a failure flaky or real is the watcher's call, never the scheduler's. | |
 | DEC-13 | Each campaign caps its own jobs per pool, 1 by default for each pool in its scope. | The job queue is first in, first out per pool, so a campaign's cap keeps it from crowding out others. | p5 design |
+| DEC-46 | Any number of campaigns may run at once, sharing the checkout's pool capacity with each other and with one-off jobs. | Each campaign's cap (DEC-13) and the first-in, first-out queue per pool keep one campaign from taking every lane. | R2 |
 | DEC-14 | A campaign stores facts only. Its events are derived from its records on every read, and a starved pool or an overdue job is recorded once per episode. | One log, nothing to keep in sync, and a watcher hears of each problem once, across restarts. | |
+| DEC-47 | Every result is recorded by the job and campaign machinery. No command records a result by hand. | A job decides its unit's result (DEC-24), so a hand-written result could only disagree with it. | R8 |
 
 ## One surface, shaped for the CLI first
 
@@ -39,6 +44,12 @@ Each decision has an ID that stays fixed. Where a review doc gave it an ID first
 | DEC-16 | Shape the service and CLI first: what a response carries, and how many calls a task takes. Tune MCP defaults, limits and schema size separately. | Token cost justifies only the tuning. | |
 | DEC-17 | Parameters use the glossary's terms (`feature`, `scenario`, `release`, `machine_type`) and the existing taxonomy (a combo is `{release, machine_type}`). Combos stay dimension-agnostic, and outputs invent no notation. | The same thing reads the same way everywhere. | |
 | DEC-18 | Every list that grows takes a `limit` and reports `total` and `truncated`. Unknown filter values are refused. | Bounded responses, and a typo is an error rather than an empty result. | |
+
+## State is files, sized for one campaign
+
+| ID | Decision | Why | Source |
+| --- | --- | --- | --- |
+| DEC-48 | The tool is sized for campaigns of up to 10,000 units, and every query reads within one campaign. State stays in JSON and JSON Lines files, with no database. | Replaying one campaign's records at that size is fast enough, and files keep the crash-first model (DEC-04) with nothing to migrate. | R10 |
 
 ## The parts stay independent, and breaking changes are welcome
 

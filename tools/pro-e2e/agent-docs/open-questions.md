@@ -12,7 +12,3 @@ Two scenarios in the corpus share a name with another scenario in the same featu
 | `features/api/fix_plan.feature` | Fix command on an unattached machine | 3 |
 
 The fix is to rename the scenarios in `features/`, which is a change to the test suite rather than to this tool. The check itself stays in the domain (DEC-30).
-
-## Architecture review items have not been copied here
-
-The architecture review still lists requirements R2, R7, R8, R10, R11 and R12 as open, and defects D8, D9, D10 and D14. Their text is in the review doc (see [README.md](README.md)), which is readable only with the Claude Docs connector. The next agent with that connector should copy each item here, or into [decisions.md](decisions.md) if it was answered, and delete this section.
