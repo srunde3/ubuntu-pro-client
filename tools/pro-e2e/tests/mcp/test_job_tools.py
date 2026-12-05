@@ -91,7 +91,6 @@ async def test_mcp_list_features_uses_repo_root_override(tmp_path):
         )
 
     payload = result_json(result)
-    assert payload["repo_root"] == str(fake_repo)
     assert [feature["path"] for feature in payload["features"]] == [
         "features/cli/sample.feature"
     ]
@@ -279,7 +278,6 @@ async def test_mcp_run_job_wait_and_log_flow(monkeypatch, tmp_path):
         start_payload = result_json(start_result)
         # The fake job ends the moment it starts.
         assert start_payload["state"] == "finished"
-        assert "artifacts" in start_payload
         job_id = start_payload["job_id"]
 
         completed_result = await client.call_tool(

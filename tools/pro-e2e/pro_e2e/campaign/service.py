@@ -485,7 +485,6 @@ class CampaignService:
     def list_campaigns(self) -> ListCampaignsResponse:
         """Summarise every stored campaign."""
         return ListCampaignsResponse(
-            campaign_dir=str(self._store.root),
             campaigns=[
                 campaign_listing(
                     campaign_id, self._store.read_records(campaign_id)

@@ -268,17 +268,15 @@ class TestListCampaigns:
         assert [c.scope_size.releases for c in result.campaigns] == [0, 1]
         assert not hasattr(result.campaigns[0], "scope")
 
-    def test_it_reports_where_campaigns_live(self, service, store):
+    def test_it_names_no_path_in_the_state_directory(self, service, store):
         create(service)
 
-        assert result_dir(service) == str(store.root)
+        listed = service.list_campaigns().model_dump_json()
+
+        assert str(store.root) not in listed
 
     def test_no_campaigns_is_an_empty_list(self, service):
         assert service.list_campaigns().campaigns == []
-
-
-def result_dir(service):
-    return service.list_campaigns().campaign_dir
 
 
 class TestCampaignStatus:

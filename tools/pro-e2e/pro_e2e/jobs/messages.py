@@ -279,7 +279,6 @@ class ExistsFlags(BaseModel):
 
 
 class ListFeaturesResponse(BaseModel):
-    repo_root: str = ""
     features: list[FeatureCatalogEntry] = []
     unreadable: list[UnreadableFeature] = []
 
@@ -293,7 +292,6 @@ class DescribeFeatureResponse(BaseModel):
 
 
 class ListDimensionsResponse(BaseModel):
-    repo_root: str = ""
     releases: list[DimensionValue] = []
     machine_types: list[DimensionValue] = []
 
@@ -302,7 +300,6 @@ class FindScenariosResponse(BaseModel):
     """Matches in catalog order, capped at ``limit``; ``total`` counts them
     all and ``truncated`` says some were left out."""
 
-    repo_root: str = ""
     matches: list[ScenarioMatch] = []
     total: int = 0
     truncated: bool = False
@@ -316,7 +313,6 @@ class RunJobResponse(BaseModel):
     state: JobState = JobState.QUEUED
     queue_position: int | None = None
     message: str = ""
-    artifacts: Artifacts | None = None
 
 
 class _JobFields(BaseModel):
@@ -380,7 +376,6 @@ class LogsResponse(BaseModel):
     truncated: bool = False
     lines_clamped: bool = False
     text: str = ""
-    log_path: str = ""
 
 
 class StepView(BaseModel):
@@ -418,9 +413,9 @@ class ErrorsResponse(BaseModel):
     """A job's failures as its log shows them, in order.
 
     ``errors`` is capped; ``errors_total`` says how many there were.
-    ``finished`` is whether behave reached its summary. ``tail`` and
-    ``log_path`` are there for a run the parser has nothing to say about
-    -- a tox or pip failure before behave, a killed job.
+    ``finished`` is whether behave reached its summary. ``tail`` is
+    there for a run the parser has nothing to say about -- a tox or pip
+    failure before behave, a killed job.
     """
 
     job_id: str = ""
@@ -430,7 +425,6 @@ class ErrorsResponse(BaseModel):
     errors_total: int = 0
     summary: LogSummaryView | None = None
     tail: str = ""
-    log_path: str = ""
 
 
 class ListJobsResponse(BaseModel):

@@ -40,11 +40,11 @@ other.
   - `max_wait_seconds` defaults to the server's `PRO_E2E_MCP_POLL_TIMEOUT`, and a longer wait is rejected; see [Environment variables](#environment-variables).
 - `job_errors` -- what went wrong in a job, from its log: every traceback, hook error and failed assertion in the order they happened, each with its line range, the failing step above it, and the exception raised.
   - The first region is usually the cause and later ones its consequences; `errors` is capped with `errors_total` alongside, long regions and lines are elided.
-  - `finished` says whether behave reached its summary; `summary` is that block; `tail` and `log_path` are there when the parser has nothing to say (a tox or pip failure before behave, a killed job).
+  - `finished` says whether behave reached its summary; `summary` is that block; `tail` is there when the parser has nothing to say (a tox or pip failure before behave, a killed job).
 - `job_logs` -- reads part of a job's stdout log, every line prefixed with its number.
   - With `pattern` (a regex): the matching lines from `start` on, each with `context` lines around it, grep-style, until the next window would exceed `lines`. `matches` counts every match whether or not it fit.
   - Without: `lines` lines from `start`, or the last `lines` when `start` is 0.
-  - `truncated` says the `lines` budget cut something; `log_path` is the file itself.
+  - `truncated` says the `lines` budget cut something.
 - `kill_job` -- kills a queued or running job, whichever process started it. The job ends `interrupted` with `interruption` `killed`, never as a failure; `killed` is false when there was nothing to stop.
 
 A filter value nothing has is rejected rather than answered with an empty
@@ -237,6 +237,13 @@ parameter:
 
 Tools that look up a job or a campaign by id take no `repo_root`: every job
 and campaign lives in the server's state directory.
+
+No response names a path in the state directory. A job's contents are
+reached by its id: `list_jobs` with `full` gives what its request, launch
+record and result hold, `job_errors` digests its log, and `job_logs` reads
+any part of it. A job's or campaign's `repo` names the checkout it tested.
+The export bundle's `path` is the one exception: the user collects the
+bundle on the server's host and attaches it to a bug.
 
 ## Safety constraints
 

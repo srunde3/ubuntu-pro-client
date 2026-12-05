@@ -241,7 +241,6 @@ class JobService:
         ]
 
         return ListFeaturesResponse(
-            repo_root=str(resolved_repo_root),
             features=features,
             unreadable=[to_unreadable(file) for file in catalog.unreadable],
         )
@@ -287,7 +286,6 @@ class JobService:
         details = self._framework.catalog(resolved_repo_root).features
         dimensions = to_dimensions(aggregate_dimensions(details))
         return ListDimensionsResponse(
-            repo_root=str(resolved_repo_root),
             releases=dimensions.releases,
             machine_types=dimensions.machine_types,
         )
@@ -349,7 +347,6 @@ class JobService:
                 )
 
         return FindScenariosResponse(
-            repo_root=str(resolved_repo_root),
             matches=matches[:limit],
             total=len(matches),
             truncated=len(matches) > limit,
@@ -413,7 +410,6 @@ class JobService:
             state=row.state,
             queue_position=row.queue_position,
             message=message,
-            artifacts=self._known(job_id).artifacts(job_id),
         )
 
     def new_job_id(self) -> str:
@@ -736,7 +732,6 @@ class JobService:
             truncated=selection.truncated,
             lines_clamped=lines_clamped,
             text=selection.text,
-            log_path=results.artifacts(job_id).stdout_log,
         )
 
     def job_errors(self, job_id: str) -> ErrorsResponse:
@@ -775,7 +770,6 @@ class JobService:
                 else None
             ),
             tail=digest.tail,
-            log_path=results.artifacts(job_id).stdout_log,
         )
 
     def list_jobs(

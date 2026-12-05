@@ -139,7 +139,6 @@ class CreateCampaignResponse(BaseModel):
 class ListCampaignsResponse(BaseModel):
     """Every stored campaign, oldest id first."""
 
-    campaign_dir: str = ""
     campaigns: list[CampaignListing] = []
 
 

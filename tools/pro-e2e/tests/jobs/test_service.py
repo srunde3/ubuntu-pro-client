@@ -85,7 +85,6 @@ def test_list_features_uses_repo_root_override(tmp_path):
         mode="json"
     )
 
-    assert result["repo_root"] == str(repo_root)
     assert [feature["path"] for feature in result["features"]] == [
         "features/cli/sample.feature"
     ]
@@ -415,8 +414,6 @@ def test_run_job_accepts_normalized_listed_feature(tmp_path):
     ).model_dump(mode="json")
 
     assert result["state"] == "running"
-    assert "artifacts" in result
-    assert result["artifacts"]["record"].endswith("/job.json")
 
 
 def test_run_job_refuses_a_name_the_feature_lacks(tmp_path):
@@ -1285,7 +1282,7 @@ def test_get_logs_of_a_job_with_no_log_yet_is_an_error(tmp_path):
 
 
 def test_get_errors_digests_the_log(tmp_path):
-    log = logged(
+    logged(
         tmp_path,
         "    Given a machine ... error in 0.1s\n"
         "Traceback (most recent call last):\n"
@@ -1312,7 +1309,6 @@ def test_get_errors_digests_the_log(tmp_path):
         "text": "Given a machine ... error in 0.1s",
     }
     assert result["summary"]["first_line"] == 6
-    assert result["log_path"] == str(log)
 
 
 # ---- listing ----
@@ -1529,3 +1525,27 @@ def test_list_jobs_accepts_a_catalog_value_no_job_has(tmp_path):
     result = service.list_jobs(release="resolute")
 
     assert result.jobs == []
+
+
+# Every read of one job, by its id.
+JOB_READS = {
+    "status": lambda service: service.job_status(JOB_ID, full=True),
+    "wait": lambda service: service.wait_for_job(JOB_ID, 1, full=True),
+    "list": lambda service: service.list_jobs(full=True),
+    "errors": lambda service: service.job_errors(JOB_ID),
+    "logs": lambda service: service.job_logs(JOB_ID),
+}
+
+
+@pytest.mark.parametrize("read", JOB_READS.values(), ids=list(JOB_READS))
+def test_no_job_read_names_a_path_in_the_state_directory(tmp_path, read):
+    # A job's contents are reached by its id, never by a path to open.
+    jobs_dir = tmp_path / "state" / "jobs"
+    launched(jobs_dir)
+    launcher = FakeJobLauncher(jobs_dir)
+    launcher.finish(JOB_ID, Outcome.FAILED, log="it broke\n")
+    service = job_service(jobs_dir, launcher)
+
+    response = read(service).model_dump_json()
+
+    assert str(jobs_dir) not in response
