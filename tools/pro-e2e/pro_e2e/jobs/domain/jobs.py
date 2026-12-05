@@ -122,7 +122,7 @@ def job_matches_result_filters(
     release: str | None,
     machine_type: str | None,
 ) -> bool:
-    """Return whether a job's request satisfies ``job_results``
+    """Return whether a job's request satisfies ``list_jobs``
     filters. Only ``job_ids`` inspects ``job_id`` directly; the rest read
     fields of what the job was asked to run.
     """

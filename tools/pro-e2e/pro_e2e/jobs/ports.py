@@ -206,10 +206,6 @@ class JobResultStore(Protocol):
         result on disk, so the first writer wins."""
         ...
 
-    def log_tail(self, job_id: str, lines: int) -> str:
-        """Return the last ``lines`` lines of the job's stdout as a string."""
-        ...
-
     def read_log_lines(self, job_id: str) -> list[str]:
         """Return every line of the job's stdout; empty when there is none."""
         ...

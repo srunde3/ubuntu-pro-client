@@ -25,12 +25,7 @@ from pro_e2e.jobs.messages import (
     Outcome,
 )
 from pro_e2e.jobs.service import JobService
-from tests.conftest import (
-    FakeJobLauncher,
-    FakeWorkspace,
-    job_file,
-    make_service,
-)
+from tests.conftest import FakeJobLauncher, FakeWorkspace, make_service
 
 
 def test_write_record_byte_shape(tmp_path):
@@ -232,64 +227,53 @@ def _launched(tmp_path, job_id):
     return launcher
 
 
-# What a finished job's response carries, in order.
-FINISHED_KEYS = [
+# What a job row carries, in order: brief, then what full adds.
+BRIEF_ROW_KEYS = [
     "job_id",
     "state",
+    "interruption",
     "feature",
     "scenario",
     "release",
     "machine_type",
     "outcome",
     "reason",
+    "campaign_id",
+    "queue_position",
+    "finished_at",
     "instances",
     "failures",
+]
+FULL_ROW_KEYS = [
+    *BRIEF_ROW_KEYS,
     "returncode",
-    "artifacts",
-    "recent_output",
+    "queued_at",
+    "started_at",
+    "install_from",
+    "repo",
+    "config",
 ]
 
 
-@pytest.mark.parametrize("outcome", list(Outcome), ids=str)
-def test_finished_key_order(tmp_path, outcome):
+@pytest.mark.parametrize(
+    "full, keys",
+    [
+        pytest.param(False, BRIEF_ROW_KEYS, id="brief"),
+        pytest.param(True, FULL_ROW_KEYS, id="full"),
+    ],
+)
+def test_a_waited_job_s_key_order(tmp_path, full, keys):
     job_id = "job0001"
-    (job_file(tmp_path, job_id, "stdout.log")).write_text(
-        "done\n", encoding="utf-8"
-    )
     launcher = _launched(tmp_path, job_id)
-    launcher.finish(job_id, outcome)
+    launcher.finish(job_id, Outcome.FAILED)
 
     payload = (
         _service(tmp_path, launcher)
-        .wait_for_job(job_id, max_wait_seconds=5, poll_interval_seconds=0.01)
+        .wait_for_job(
+            job_id, max_wait_seconds=5, poll_interval_seconds=0.01, full=full
+        )
         .model_dump(mode="json")
     )
 
-    assert list(payload.keys()) == FINISHED_KEYS
-    # The log's tail comes along only when the job established nothing.
-    assert (payload["recent_output"] is not None) is (outcome == Outcome.ERROR)
-
-
-def test_timed_out_key_order(tmp_path):
-    job_id = "job0001"
-    (job_file(tmp_path, job_id, "stdout.log")).write_text(
-        "running\n", encoding="utf-8"
-    )
-    launcher = _launched(tmp_path, job_id)
-
-    values = iter([0.0, 1.1])
-    service = _service(tmp_path, launcher, monotonic=lambda: next(values))
-
-    payload = service.wait_for_job(
-        job_id, max_wait_seconds=1, poll_interval_seconds=0.01
-    ).model_dump(mode="json")
-
-    assert list(payload.keys()) == [
-        "state",
-        "job_id",
-        "started_at",
-        "recent_output",
-        "timed_out",
-        "artifacts",
-    ]
-    assert (payload["state"], payload["timed_out"]) == ("running", True)
+    assert list(payload) == ["job", "timed_out"]
+    assert list(payload["job"]) == keys

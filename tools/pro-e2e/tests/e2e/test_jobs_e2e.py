@@ -70,9 +70,6 @@ def test_another_process_sees_a_running_job_and_kills_it(
         time.sleep(SAMPLE_INTERVAL_SECONDS)
 
     assert seen == {"before": "running", "killed": True}
-    ended = service.job_artifacts(started.job_id)
-    assert ended.result is not None
-    assert (ended.result.killed, ended.result.outcome) == (True, None)
     interrupted = service.job_status(started.job_id)
     assert (interrupted.state, interrupted.interruption) == (
         "interrupted",
@@ -105,6 +102,6 @@ def test_two_jobs_on_one_lane_run_back_to_back_with_nobody_calling(
         assert time.monotonic() < deadline, "the queued job never ran"
         time.sleep(SAMPLE_INTERVAL_SECONDS)
 
-    first_record = service.job_artifacts(first.job_id)
-    second_record = service.job_artifacts(second.job_id)
-    assert first_record.result.finished_at <= second_record.record.started_at
+    first_row = service.job_status(first.job_id, full=True)
+    second_row = service.job_status(second.job_id, full=True)
+    assert first_row.finished_at <= second_row.started_at

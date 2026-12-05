@@ -66,7 +66,7 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
                         {"job_id": job_id, "poll_interval_seconds": 5},
                     )
                 )
-                if not completed_payload.get("timed_out"):
+                if not completed_payload["timed_out"]:
                     break
                 if time.monotonic() >= deadline:
                     break
@@ -75,10 +75,9 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
             await client.call_tool("kill_job", {"job_id": job_id})
 
         assert completed_payload is not None
-        assert completed_payload["state"] == "finished"
-        assert completed_payload["outcome"] in ("passed", "failed")
-        assert "returncode" in completed_payload
-        assert completed_payload["instances"]
+        completed = completed_payload["job"]
+        assert completed["state"] == "finished"
+        assert completed["outcome"] in ("passed", "failed")
 
         jobs_after_completion = await client.call_tool("list_jobs", {})
         finished_jobs = {
@@ -86,7 +85,7 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
             for job in result_json(jobs_after_completion)["jobs"]
         }
         assert finished_jobs[job_id]["state"] == "finished"
-        assert finished_jobs[job_id]["outcome"] == completed_payload["outcome"]
+        assert finished_jobs[job_id] == completed
 
         logs_result = await client.call_tool(
             "job_logs", {"job_id": job_id, "lines": 50}
@@ -95,42 +94,25 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
         assert logs_payload["text"]
         assert logs_payload["total_lines"] > 0
 
-        artifacts_result = await client.call_tool(
-            "job_artifacts", {"job_id": job_id}
-        )
-        artifacts_payload = result_json(artifacts_result)
-        assert artifacts_payload["exists"]["stdout_log"] is True
-        assert artifacts_payload["exists"]["json_report"] is True
-        assert artifacts_payload["exists"]["record"] is True
-        assert artifacts_payload["exists"]["result"] is True
-        assert (
-            artifacts_payload["result"]["outcome"]
-            == completed_payload["outcome"]
-        )
+        (full,) = result_json(
+            await client.call_tool(
+                "list_jobs", {"job_ids": [job_id], "full": True}
+            )
+        )["jobs"]
+        assert full["outcome"] == completed["outcome"]
+        assert full["instances"]
+        assert full["returncode"] is not None
         # repo_root here should be a real Pro client git checkout.
-        repo = artifacts_payload["record"]["repo"]
+        repo = full["repo"]
         assert len(repo["commit"]) == 40
         assert repo["branch"]
         assert isinstance(repo["dirty"], bool)
-        assert artifacts_payload["record"]["config"] == {
-            "contract_token": "<set>"
-        }
-        assert finished_jobs[job_id]["outcome"] == completed_payload["outcome"]
-
-        results = result_json(
-            await client.call_tool("job_results", {"job_ids": [job_id]})
-        )
-        (result,) = results["results"]
-        assert result["job_id"] == job_id
-        assert result["state"] == "finished"
-        assert result["outcome"] == completed_payload["outcome"]
-        assert result["release"] == "noble"
+        assert full["config"] == {"contract_token": "<set>"}
+        assert full["release"] == "noble"
 
         async def ids(**filters):
-            payload = result_json(
-                await client.call_tool("job_results", filters)
-            )
-            return [r["job_id"] for r in payload["results"]]
+            payload = result_json(await client.call_tool("list_jobs", filters))
+            return [r["job_id"] for r in payload["jobs"]]
 
         assert job_id in await ids(feature="features/cli/attach.feature")
         assert job_id not in await ids(

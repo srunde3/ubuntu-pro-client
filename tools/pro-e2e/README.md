@@ -29,15 +29,14 @@ other.
   - The job runs in its own session with no stdin, so `kill_job` stops it and everything it started.
   - Optional `install_from` controls where `ubuntu-pro-client` is installed from before the scenario runs (sets `UACLIENT_BEHAVE_INSTALL_FROM` for the behave subprocess). Allowed values: `local` (default), `archive`, `daily`, `staging`, `stable`, `proposed`.
   - The job's record holds `repo`: the checkout's `root`, and its git `commit`, `branch` and `dirty` flag when the job started (the last three `null` when it isn't a git checkout), so results can be correlated back to the exact code tested.
-- `list_jobs` -- lists queued and running jobs plus a bounded window of recently ended ones (finished or interrupted), and `pools`: each pool's max jobs and busy lanes, which is why a job is queued.
-  - No known `job_id` or access to system processes required.
-  - Reads every job off disk, so a job started by another server, by the CLI, or before a restart is listed and its state is current.
-  - Optional `limit` caps how many ended jobs are returned: the most recent are kept, listed oldest first after the queued and running ones. `total_ended` and `truncated` in the response tell you if older jobs were dropped. `limit` must be positive; values above the server max are silently capped, with `limit_clamped` set when that happens.
-- `job_results` -- what came of each job: what it ran, its `state`, and once it finished its result: `outcome`, `reason`, each of the unit's `instances` and every failing step. See [A job's result](#a-jobs-result).
-  - One `JobSummary` per job, most recently queued first -- the same shape `wait_for_job` returns for one job.
-  - Optional `job_ids`, `feature`, `scenario` (exact name), `release`, `machine_type`, and `state` filters; `limit` caps the jobs listed, with `total` and `truncated` alongside. `limit` must be positive; values above the server max are capped, with `limit_clamped` set.
+- `list_jobs` -- lists jobs and what came of them, read off disk, so a job started by another server, by the CLI, or before a restart is listed and its state is current. See [A job's result](#a-jobs-result).
+  - Queued and running jobs come first, then ended ones (finished or interrupted), each group most recently queued first. `limit` caps the whole list, with `total` and `truncated` alongside; it must be positive, and values above the server max are capped, with `limit_clamped` set.
+  - A brief row (`JobRow`, the default) has `job_id`, `state`, `interruption` (`killed` or `died`, for an interrupted job), the unit (`feature`, `scenario`, `release`, `machine_type`), `outcome`, `reason`, the `instances` that did not pass (`id`, `status`, `reason`), each failure without its traceback, `campaign_id`, `queue_position` (queued only) and `finished_at`.
+  - `full: true` gives full rows (`FullJobRow`): every instance with its name, each failure with its `traceback`, and `returncode`, `queued_at`, `started_at`, `install_from`, `repo` and `config` (each secret shown only as `<set>`).
+  - `pools` gives each pool's max jobs and busy lanes, which is why a job is queued.
+  - Optional `job_ids`, `feature`, `scenario` (exact name), `release`, `machine_type`, and `state` filters. An unknown `job_id` is rejected.
 - `wait_for_job` -- waits for a queued or running job to end.
-  - Returns the job's `JobSummary` (plus `returncode` and artifact paths) with `state` `finished` and its result, or `interrupted` (with `interruption` `killed` or `died`). If the wait runs out first, it returns the job as it stands, `queued` or `running`, with `timed_out: true`; call it again to keep waiting.
+  - Returns the job's `list_jobs` row as `job`, brief or with `full`, with `state` `finished` and its result, or `interrupted`. If the wait runs out first, it returns the job as it stands, `queued` or `running`, with `timed_out: true`; call it again to keep waiting.
   - `max_wait_seconds` defaults to the server's `PRO_E2E_MCP_POLL_TIMEOUT`, and a longer wait is rejected; see [Environment variables](#environment-variables).
 - `job_errors` -- what went wrong in a job, from its log: every traceback, hook error and failed assertion in the order they happened, each with its line range, the failing step above it, and the exception raised.
   - The first region is usually the cause and later ones its consequences; `errors` is capped with `errors_total` alongside, long regions and lines are elided.
@@ -46,7 +45,6 @@ other.
   - With `pattern` (a regex): the matching lines from `start` on, each with `context` lines around it, grep-style, until the next window would exceed `lines`. `matches` counts every match whether or not it fit.
   - Without: `lines` lines from `start`, or the last `lines` when `start` is 0.
   - `truncated` says the `lines` budget cut something; `log_path` is the file itself.
-- `job_artifacts` -- returns a job's file paths, which of them exist, its `request`, its launch `record` (null until it starts) and its `result` (null until it ends).
 - `kill_job` -- kills a queued or running job, whichever process started it. The job ends `interrupted` with `interruption` `killed`, never as a failure; `killed` is false when there was nothing to stop.
 
 A filter value nothing has is rejected rather than answered with an empty
@@ -55,7 +53,7 @@ list, and the error names the tool that lists the valid values:
 - `list_features` and `find_scenarios` take the releases and machine types
   `list_dimensions` lists, and the tags on the features and scenarios
   `describe_feature` shows.
-- `job_results` takes a `feature`, `scenario`, `release` or `machine_type`
+- `list_jobs` takes a `feature`, `scenario`, `release` or `machine_type`
   that the checkout's feature files have, or that some job ran.
 - `create_campaign` takes the releases, machine types and features the
   checkout's feature files have, and the scenarios of the features in scope.
@@ -337,8 +335,8 @@ this tool's.
 ## A job's result
 
 A job's result is decided once, when tox exits, from the job's files, and
-every reader gets that one result: `wait_for_job`, `job_results`,
-`list_jobs` and campaigns.
+every reader gets that one result: `wait_for_job`, `list_jobs` and
+campaigns.
 
 When a job is queued, its request records the unit's own instances: one per
 `Examples` row on the unit's combo, or the scenario itself, each with its

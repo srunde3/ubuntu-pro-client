@@ -455,7 +455,7 @@ class ServiceJobRunner:
 
     def poll(self, job_id: str) -> JobStatus:
         try:
-            response = self._service.job_status(job_id)
+            response = self._service.job_status(job_id, full=True)
         except self._unknown_job:
             # Recorded but never queued: the reconcile that would have
             # queued it died between the two.

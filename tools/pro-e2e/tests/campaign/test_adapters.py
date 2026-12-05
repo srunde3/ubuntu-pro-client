@@ -738,6 +738,7 @@ class TestServiceJobRunner:
         assert status == JobStatus(
             state="finished",
             job_id=job_id,
+            started_at=AT,
             outcome="failed",
             instances=(
                 InstanceResult(

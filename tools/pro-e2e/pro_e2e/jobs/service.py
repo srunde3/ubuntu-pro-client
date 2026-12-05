@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Callable, ContextManager
+from typing import Callable, ContextManager
 
 from pro_e2e.jobs.domain.catalog import (
     Catalog,
@@ -28,7 +28,6 @@ from pro_e2e.jobs.domain.config import (
 from pro_e2e.jobs.domain.jobs import (
     DEFAULT_INSTALL_FROM,
     Unit,
-    interruption,
     job_matches_result_filters,
     job_state,
     validate_install_from,
@@ -39,15 +38,12 @@ from pro_e2e.jobs.domain.limits import (
     DEFAULT_JOB_LIST_LIMIT,
     DEFAULT_LOG_CONTEXT,
     DEFAULT_LOG_LINES,
-    DEFAULT_RESULTS_LIMIT,
-    DEFAULT_RUNNING_TAIL_LINES,
     DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     DEFAULT_WAIT_TIMEOUT_SECONDS,
     MAX_FIND_LIMIT,
     MAX_JOB_LIST_LIMIT,
     MAX_LOG_CONTEXT,
     MAX_LOG_LINES,
-    MAX_RESULTS_LIMIT,
 )
 from pro_e2e.jobs.domain.logs import select_log_lines
 from pro_e2e.jobs.domain.pools import (
@@ -59,20 +55,16 @@ from pro_e2e.jobs.domain.pools import (
 from pro_e2e.jobs.domain.queue import QueuedJob, plan_launches, queue_position
 from pro_e2e.jobs.domain.results import killed_result, start_failure
 from pro_e2e.jobs.messages import (
-    ArtifactsResponse,
     ConfigResponse,
     DescribeFeatureResponse,
     ErrorsResponse,
     FindScenariosResponse,
-    FinishedResponse,
-    InterruptedResponse,
-    JobListing,
+    FullJobRow,
     JobRecord,
     JobRequest,
     JobResult,
+    JobRow,
     JobState,
-    JobStatusResult,
-    JobSummary,
     KillJobResponse,
     ListDimensionsResponse,
     ListFeaturesResponse,
@@ -80,14 +72,11 @@ from pro_e2e.jobs.messages import (
     LogRegionView,
     LogsResponse,
     LogSummaryView,
-    Outcome,
     PoolUsage,
-    QueuedResponse,
-    ResultsResponse,
     RunJobResponse,
-    RunningResponse,
     ScenarioMatch,
     StepView,
+    WaitForJobResponse,
 )
 from pro_e2e.jobs.ports import (
     ConfigStore,
@@ -102,6 +91,8 @@ from pro_e2e.jobs.ports import (
     Workspace,
 )
 from pro_e2e.jobs.views import (
+    JobFiles,
+    job_row,
     to_catalog_entry,
     to_combo,
     to_dimensions,
@@ -113,18 +104,6 @@ logger = logging.getLogger(__name__)
 
 # A job in these states has not ended.
 ACTIVE_STATES = (JobState.QUEUED, JobState.RUNNING)
-
-
-def _result_fields(result: JobResult | None) -> dict[str, Any]:
-    """A finished job's result, as a response carries it."""
-    if result is None:
-        return {}
-    return dict(
-        outcome=result.outcome,
-        reason=result.reason,
-        instances=result.instances,
-        failures=result.failures,
-    )
 
 
 class JobServiceError(Exception):
@@ -420,10 +399,10 @@ class JobService:
             install_from=install_from,
         )
         self.reconcile()
-        payload = self._status_payload(job_id)
-        if isinstance(payload, QueuedResponse):
+        row = self.job_status(job_id)
+        if row.state == JobState.QUEUED:
             message = (
-                f"Queued, position {payload.queue_position} in the "
+                f"Queued, position {row.queue_position} in the "
                 f"{POOL_OF[machine_type]} pool. Call "
                 "wait_for_job."
             )
@@ -431,14 +410,10 @@ class JobService:
             message = "Started. Call wait_for_job."
         return RunJobResponse(
             job_id=job_id,
-            state=payload.state,
-            queue_position=(
-                payload.queue_position
-                if isinstance(payload, QueuedResponse)
-                else None
-            ),
+            state=row.state,
+            queue_position=row.queue_position,
             message=message,
-            artifacts=payload.artifacts,
+            artifacts=self._known(job_id).artifacts(job_id),
         )
 
     def new_job_id(self) -> str:
@@ -676,21 +651,22 @@ class JobService:
             message = "Job's process could not be reached."
         return KillJobResponse(job_id=job_id, killed=False, message=message)
 
-    def job_status(self, job_id: str) -> JobStatusResult:
-        """Return a job's current state without waiting.
-
-        ``wait_for_job`` requires a positive timeout, so this is what
-        a caller polls when it must not block -- a scheduler filling lanes,
-        for instance.
-        """
-        return self._status_payload(job_id)
+    def job_status(
+        self, job_id: str, full: bool = False
+    ) -> JobRow | FullJobRow:
+        """A job's row, read now, without waiting."""
+        results = self._known(job_id)
+        return job_row(
+            self._job_files(job_id, results, self._queued(results)), full
+        )
 
     def wait_for_job(
         self,
         job_id: str,
         max_wait_seconds: int = DEFAULT_WAIT_TIMEOUT_SECONDS,
         poll_interval_seconds: float = (DEFAULT_WAIT_POLL_INTERVAL_SECONDS),
-    ) -> JobStatusResult:
+        full: bool = False,
+    ) -> WaitForJobResponse:
         """Wait for a job to end. A job still queued or running when the
         wait runs out is returned as it stands, with ``timed_out`` set."""
         if max_wait_seconds <= 0:
@@ -703,14 +679,13 @@ class JobService:
         deadline = self._monotonic() + max_wait_seconds
 
         while True:
-            payload = self._status_payload(job_id)
+            row = self.job_status(job_id, full)
 
-            if not isinstance(payload, (QueuedResponse, RunningResponse)):
-                return payload
+            if row.state not in ACTIVE_STATES:
+                return WaitForJobResponse(job=row)
 
             if self._monotonic() >= deadline:
-                payload.timed_out = True
-                return payload
+                return WaitForJobResponse(job=row, timed_out=True)
 
             self._sleep(poll_interval_seconds)
 
@@ -803,50 +778,7 @@ class JobService:
             log_path=results.artifacts(job_id).stdout_log,
         )
 
-    def job_artifacts(self, job_id: str) -> ArtifactsResponse:
-        results = self._known(job_id)
-        return ArtifactsResponse(
-            job_id=job_id,
-            artifacts=results.artifacts(job_id),
-            request=results.read_request(job_id),
-            record=(
-                results.read_record(job_id)
-                if results.exists(job_id).record
-                else None
-            ),
-            result=results.read_result(job_id),
-            exists=results.exists(job_id),
-        )
-
     def list_jobs(
-        self, limit: int = DEFAULT_JOB_LIST_LIMIT
-    ) -> ListJobsResponse:
-        if limit <= 0:
-            raise JobServiceError(
-                f"limit must be a positive integer, got {limit}"
-            )
-        limit_clamped = limit > MAX_JOB_LIST_LIMIT
-        limit = min(limit, MAX_JOB_LIST_LIMIT)
-        results = self._results.bind(self._jobs_dir())
-
-        summaries = [
-            self._job_listing(job_id, results)
-            for job_id in results.list_job_ids()
-        ]
-        summaries.sort(key=lambda summary: summary.queued_at)
-        active = [s for s in summaries if s.state in ACTIVE_STATES]
-        others = [s for s in summaries if s.state not in ACTIVE_STATES]
-        trimmed = active + others[-limit:]
-
-        return ListJobsResponse(
-            jobs=trimmed,
-            pools=self.pool_usage(),
-            total_ended=len(others),
-            truncated=len(others) > limit,
-            limit_clamped=limit_clamped,
-        )
-
-    def job_results(
         self,
         job_ids: list[str] | None = None,
         feature: str = "",
@@ -854,8 +786,12 @@ class JobService:
         release: str = "",
         machine_type: str = "",
         state: str = "",
-        limit: int = DEFAULT_RESULTS_LIMIT,
-    ) -> ResultsResponse:
+        limit: int = DEFAULT_JOB_LIST_LIMIT,
+        full: bool = False,
+    ) -> ListJobsResponse:
+        """Every job the filters match, read off disk: queued and running
+        jobs first, then ended ones, each group most recently queued
+        first. ``limit`` caps the whole list."""
         state_filter: JobState | None = None
         if state:
             try:
@@ -866,17 +802,15 @@ class JobService:
                     f"Invalid state filter: {state}. "
                     f"Allowed values: {allowed}"
                 ) from None
-
-        normalized_feature = (
-            normalize_feature_arg(feature) if feature else None
-        )
-        job_ids_filter = set(job_ids) if job_ids else None
         if limit <= 0:
             raise JobServiceError(
                 f"limit must be a positive integer, got {limit}"
             )
-        limit_clamped = limit > MAX_RESULTS_LIMIT
-        limit = min(limit, MAX_RESULTS_LIMIT)
+        limit_clamped = limit > MAX_JOB_LIST_LIMIT
+        limit = min(limit, MAX_JOB_LIST_LIMIT)
+        normalized_feature = (
+            normalize_feature_arg(feature) if feature else None
+        )
 
         results = self._results.bind(self._jobs_dir())
         requests = {
@@ -884,6 +818,9 @@ class JobService:
             for job_id in results.list_job_ids()
             if (request := results.read_request(job_id)) is not None
         }
+        for job_id in job_ids or []:
+            if job_id not in requests:
+                raise UnknownJobError(job_id)
         given = {
             CatalogFilter.FEATURE: normalized_feature,
             CatalogFilter.SCENARIO: scenario or None,
@@ -900,29 +837,28 @@ class JobService:
                 given, self._result_filter_values(catalog, requests)
             )
 
-        matched: list[tuple[str, JobListing]] = []
+        queued = self._queued(results)
+        matched = []
         for job_id, request in requests.items():
             if not job_matches_result_filters(
                 request,
                 job_id=job_id,
-                job_ids=job_ids_filter,
+                job_ids=set(job_ids) if job_ids else None,
                 feature=normalized_feature,
                 scenario=scenario or None,
                 release=release or None,
                 machine_type=machine_type or None,
             ):
                 continue
-            summary = self._job_listing(job_id, results)
-            if state_filter is not None and summary.state != state_filter:
-                continue
-            matched.append((job_id, summary))
+            files = self._job_files(job_id, results, queued)
+            if state_filter is None or files.state == state_filter:
+                matched.append(files)
 
-        matched.sort(key=lambda item: item[1].queued_at, reverse=True)
-        return ResultsResponse(
-            results=[
-                self._job_result(job_id, summary, results)
-                for job_id, summary in matched[:limit]
-            ],
+        matched.sort(key=lambda files: files.request.queued_at, reverse=True)
+        matched.sort(key=lambda files: files.state not in ACTIVE_STATES)
+        return ListJobsResponse(
+            jobs=[job_row(files, full) for files in matched[:limit]],
+            pools=self.pool_usage(),
             total=len(matched),
             truncated=len(matched) > limit,
             limit_clamped=limit_clamped,
@@ -939,7 +875,7 @@ class JobService:
     def _result_filter_values(
         self, checkout: Catalog, requests: dict[str, JobRequest]
     ) -> FilterValues:
-        """What a job_results filter may name: anything the checkout's
+        """What a list_jobs filter may name: anything the checkout's
         catalog has, or any job ran, for a job run from another checkout."""
         catalog = filter_values(checkout.features)
         ran = {
@@ -955,103 +891,29 @@ class JobService:
             for name, values in catalog.items()
         }
 
-    def _job_result(
-        self, job_id: str, listing: JobListing, results: JobResultStore
-    ) -> JobSummary:
-        result = (
-            results.read_result(job_id)
-            if listing.state == JobState.FINISHED
-            else None
-        )
-        return JobSummary(
-            job_id=job_id,
-            state=listing.state,
-            feature=listing.feature,
-            scenario=listing.scenario,
-            release=listing.release,
-            machine_type=listing.machine_type,
-            **_result_fields(result),
-        )
-
-    def _job_listing(self, job_id: str, results: JobResultStore) -> JobListing:
-        request = results.read_request(job_id) or JobRequest()
-        record = results.read_record(job_id)
+    def _job_files(
+        self,
+        job_id: str,
+        results: JobResultStore,
+        queued: list[QueuedJob],
+    ) -> JobFiles:
         result = results.read_result(job_id)
         state = self._state(job_id, results, result)
-        return JobListing(
+        return JobFiles(
             job_id=job_id,
             state=state,
-            interruption=(
-                interruption(result) if state == JobState.INTERRUPTED else None
-            ),
-            outcome=result.outcome if result is not None else None,
-            returncode=result.returncode if result is not None else None,
-            feature=request.feature,
-            scenario=request.scenario,
-            release=request.release,
-            machine_type=request.machine_type,
-            campaign_id=request.campaign_id,
-            queued_at=request.queued_at,
-            started_at=record.started_at,
-            finished_at=result.finished_at if result is not None else None,
-            artifacts=results.artifacts(job_id),
-        )
-
-    def _status_payload(self, job_id: str) -> JobStatusResult:
-        results = self._known(job_id)
-        result = results.read_result(job_id)
-        state = self._state(job_id, results, result)
-        artifacts = results.artifacts(job_id)
-
-        if state == JobState.QUEUED:
-            return QueuedResponse(
-                job_id=job_id,
-                queue_position=queue_position(job_id, self._queued(results)),
-                artifacts=artifacts,
-            )
-        if state == JobState.RUNNING:
-            return RunningResponse(
-                job_id=job_id,
-                started_at=results.read_record(job_id).started_at or "",
-                recent_output=results.log_tail(
-                    job_id, DEFAULT_RUNNING_TAIL_LINES
-                ),
-                artifacts=artifacts,
-            )
-
-        request = results.read_request(job_id) or JobRequest()
-        unit: dict[str, Any] = dict(
-            feature=request.feature,
-            scenario=request.scenario,
-            release=request.release,
-            machine_type=request.machine_type,
-        )
-        if (
-            state == JobState.INTERRUPTED
-            or result is None
-            or result.outcome is None
-        ):
-            return InterruptedResponse(
-                job_id=job_id,
-                interruption=interruption(result),
-                artifacts=artifacts,
-                recent_output=results.log_tail(
-                    job_id, DEFAULT_RUNNING_TAIL_LINES
-                ),
-                **unit,
-            )
-
-        return FinishedResponse(
-            job_id=job_id,
-            returncode=result.returncode,
-            artifacts=artifacts,
-            recent_output=(
-                results.log_tail(job_id, DEFAULT_RUNNING_TAIL_LINES)
-                if result.outcome == Outcome.ERROR
+            request=results.read_request(job_id) or JobRequest(),
+            record=(
+                results.read_record(job_id)
+                if results.exists(job_id).record
                 else None
             ),
-            **unit,
-            **_result_fields(result),
+            result=result,
+            queue_position=(
+                queue_position(job_id, queued)
+                if state == JobState.QUEUED
+                else None
+            ),
         )
 
     def _known(self, job_id: str) -> JobResultStore:

@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator, TypeVar
@@ -328,15 +327,6 @@ class LocalJobResultStore:
             # The result is still reported; it is recorded on a later look.
             pass
         return result
-
-    def log_tail(self, job_id: str, lines: int) -> str:
-        path = self._paths(job_id).stdout_log
-        if not path.exists():
-            return "Waiting for output..."
-
-        with path.open("r", encoding="utf-8", errors="replace") as stream:
-            tail = deque(stream, maxlen=lines)
-        return "".join(tail).rstrip() if tail else "Waiting for output..."
 
     def read_log_lines(self, job_id: str) -> list[str]:
         path = self._paths(job_id).stdout_log

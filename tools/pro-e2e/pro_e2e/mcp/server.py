@@ -60,23 +60,20 @@ from pro_e2e.jobs.domain.limits import (
     DEFAULT_JOB_LIST_LIMIT,
     DEFAULT_LOG_CONTEXT,
     DEFAULT_LOG_LINES,
-    DEFAULT_RESULTS_LIMIT,
     DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
 )
 from pro_e2e.jobs.domain.pools import MAX_WSL_JOBS, Pool
 from pro_e2e.jobs.messages import (
-    ArtifactsResponse,
     DescribeFeatureResponse,
     ErrorsResponse,
     FindScenariosResponse,
-    JobStatusResult,
     KillJobResponse,
     ListDimensionsResponse,
     ListFeaturesResponse,
     ListJobsResponse,
     LogsResponse,
-    ResultsResponse,
     RunJobResponse,
+    WaitForJobResponse,
 )
 from pro_e2e.jobs.service import JobService, JobServiceError, UnknownJobError
 from pro_e2e.mcp.settings import (
@@ -464,51 +461,37 @@ def run_job(
     )
 
 
+FullArg = Annotated[
+    bool,
+    Field(
+        default=False,
+        description=(
+            "Everything about each item instead of the brief answer."
+        ),
+    ),
+]
+
+
 @tool(
     description=(
-        "List behave jobs. Returns every queued and running job plus a "
-        "bounded window of recently ended ones (finished or interrupted; "
-        "most recent first, capped at limit), read off disk, so jobs "
-        "started by another process or before a restart are listed too. "
-        "total_ended is the full ended-job count regardless of limit, and "
-        "truncated is set when older ended jobs were dropped to fit. pools "
-        "gives each pool's max jobs and busy lanes, so a queued job's wait "
-        "is explained. "
-        "limit must be positive (rejected otherwise); values above the "
-        "server max are silently capped, with limit_clamped set to true "
-        "when that happens."
+        "List jobs, read off disk, so jobs started by another process or "
+        "before a restart are listed too: queued and running first, then "
+        "ended (finished or interrupted), each group most recently queued "
+        "first. A brief row gives what a job ran, its state, and once it "
+        "finished its outcome (passed, failed, skipped, error) with the "
+        "reason, the instances that did not pass, and each failing step's "
+        "message; an interrupted job has no outcome, and interruption "
+        "says killed or died. full adds each failure's traceback, every "
+        "instance, and what the job ran with (repo, install_from, config, "
+        "times, returncode). Filter by job_ids, feature, scenario (exact "
+        "name), release, machine_type and state (queued, running, "
+        "finished, interrupted); limit caps the whole list, with total "
+        "and truncated alongside. pools gives each pool's max jobs and "
+        "busy lanes, so a queued job's wait is explained. For the log "
+        "around a failure, job_errors."
     )
 )
 def list_jobs(
-    limit: Annotated[
-        int,
-        Field(
-            description=(
-                "Max number of ended jobs to return (most recent "
-                "first). Must be positive; values above the server max "
-                "are silently capped."
-            )
-        ),
-    ] = DEFAULT_JOB_LIST_LIMIT,
-) -> ListJobsResponse:
-    return _service.list_jobs(limit)
-
-
-@tool(
-    description=(
-        "What came of each job: what it ran, its state, and once it "
-        "finished its outcome (passed, failed, skipped, error) with the "
-        "reason, each of the unit's instances, and every failing step. "
-        "One result per job, most recently started first, the same shape "
-        "wait_for_job returns for one job. Filter by "
-        "job_ids, feature, scenario (exact name), release, "
-        "machine_type and state (queued, running, finished, interrupted); "
-        "limit "
-        "caps the jobs listed, with total and truncated alongside. For "
-        "the log around a failure, job_errors."
-    )
-)
-def job_results(
     job_ids: Annotated[
         list[str] | None,
         Field(default=None, description="Only these jobs."),
@@ -542,9 +525,10 @@ def job_results(
                 "server max are capped, with limit_clamped set."
             )
         ),
-    ] = DEFAULT_RESULTS_LIMIT,
-) -> ResultsResponse:
-    return _service.job_results(
+    ] = DEFAULT_JOB_LIST_LIMIT,
+    full: FullArg = False,
+) -> ListJobsResponse:
+    return _service.list_jobs(
         job_ids=job_ids,
         feature=feature,
         scenario=scenario,
@@ -552,19 +536,16 @@ def job_results(
         machine_type=machine_type,
         state=state,
         limit=limit,
+        full=full,
     )
 
 
 @tool(
     description=(
-        "Wait for a queued or running behave job to end by polling "
-        "internally. job_id must come from run_job or "
-        "list_jobs. Returns state finished with a compact "
-        "result (outcome, reason, instances, failures); state interrupted "
-        "with recent output when it ended without a result, with "
-        "interruption killed or died (its process "
-        "died: a crash or a reboot); or, if the wait runs out first, the "
-        "job as it stands (queued or running) with timed_out true; call "
+        "Wait for a queued or running job to end by polling internally. "
+        "job_id must come from run_job or list_jobs. Returns the job's "
+        "list_jobs row, brief or full; if the wait runs out first, the "
+        "job as it stands (queued or running) with timed_out true: call "
         "it again to keep waiting. An interrupted job did not fail and "
         "established nothing: run it again. A skipped instance usually "
         "needs a config option the checkout lacks: describe_feature's "
@@ -587,12 +568,14 @@ def wait_for_job(
     poll_interval_seconds: Annotated[
         float, Field(description="Delay between internal status checks.")
     ] = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
-) -> JobStatusResult:
+    full: FullArg = False,
+) -> WaitForJobResponse:
     _refuse_a_long_wait("max_wait_seconds", max_wait_seconds)
     return _service.wait_for_job(
         job_id,
         max_wait_seconds,
         poll_interval_seconds,
+        full,
     )
 
 
@@ -669,17 +652,6 @@ def job_logs(
         context=context,
         start=start,
     )
-
-
-@tool(
-    description=(
-        "Return artifact paths and metadata for a behave job so agents can "
-        "parse full logs and reports from disk. job_id must come from "
-        "run_job or list_jobs."
-    )
-)
-def job_artifacts(job_id: JobId) -> ArtifactsResponse:
-    return _service.job_artifacts(job_id)
 
 
 @tool(

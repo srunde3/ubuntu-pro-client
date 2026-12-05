@@ -1,9 +1,8 @@
 """Typed request/response DTOs for the job service."""
 
 from enum import Enum
-from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, model_validator
 
 
 class Combo(BaseModel):
@@ -195,23 +194,27 @@ class JobRecord(BaseModel):
     artifacts: Artifacts | None = None
 
 
-class InstanceResult(BaseModel):
+class InstanceSummary(BaseModel):
     """How one of the unit's instances went. ``reason`` says why it was
     skipped, or how the test machinery broke."""
 
     id: str
-    name: str
     status: InstanceStatus
     reason: str = ""
 
 
-class Failure(BaseModel):
-    """One failing step of an instance.
+class InstanceResult(InstanceSummary):
+    """An instance's result, with the name the framework gave it."""
 
-    ``message`` says what went wrong. ``traceback`` holds every frame that
-    led to it, without the final exception line, which repeats the message.
-    ``message_omitted`` counts the characters a bounded copy left out of
-    ``message``; it is 0 when the message is whole, as in ``result.json``.
+    name: str
+
+
+class FailureSummary(BaseModel):
+    """One failing step of an instance, without its traceback.
+
+    ``message`` says what went wrong. ``message_omitted`` counts the
+    characters a bounded copy left out of it; it is 0 when the message is
+    whole, as in ``result.json``.
     """
 
     instance: str
@@ -219,6 +222,12 @@ class Failure(BaseModel):
     status: str
     message: str
     message_omitted: int
+
+
+class Failure(FailureSummary):
+    """A failing step with ``traceback``: every frame that led to it,
+    without the final exception line, which repeats the message."""
+
     traceback: str
 
 
@@ -311,74 +320,48 @@ class RunJobResponse(BaseModel):
     artifacts: Artifacts | None = None
 
 
-class QueuedResponse(BaseModel):
-    """A job waiting for a lane. ``queue_position`` 1 is next in its pool.
-    ``timed_out`` is set when a wait ended before the job did."""
+class _JobFields(BaseModel):
+    """What every job row says: the unit a job ran, where it stands, and
+    what it established. ``outcome`` is None until the job finishes, and for
+    an interrupted job, whose ``interruption`` says why. ``queue_position``
+    is set for a queued job only; 1 is next in its pool."""
 
-    state: Literal[JobState.QUEUED] = JobState.QUEUED
-    job_id: str = ""
-    queue_position: int | None = None
-    timed_out: bool = False
-    artifacts: Artifacts | None = None
-
-
-class RunningResponse(BaseModel):
-    """A job in progress. ``timed_out`` is set when a wait ended before the
-    job did."""
-
-    state: Literal[JobState.RUNNING] = JobState.RUNNING
-    job_id: str = ""
-    started_at: str = ""
-    recent_output: str = ""
-    timed_out: bool = False
-    artifacts: Artifacts | None = None
-
-
-class JobSummary(BaseModel):
-    """What came of one job: what ran, and its result once it finished.
-
-    ``outcome`` is None until the job finishes, and for an interrupted job.
-    """
-
-    job_id: str = ""
-    state: JobState = JobState.RUNNING
+    job_id: str
+    state: JobState
+    interruption: Interruption | None = None
     feature: str = ""
     scenario: str = ""
     release: str = ""
     machine_type: str = ""
     outcome: Outcome | None = None
     reason: str = ""
+    campaign_id: str = ""
+    queue_position: int | None = None
+    finished_at: str | None = None
+
+
+class JobRow(_JobFields):
+    """A job, briefly: its instances that did not pass, and each failure's
+    message without its traceback."""
+
+    instances: list[InstanceSummary] = []
+    failures: list[FailureSummary] = []
+
+
+class FullJobRow(_JobFields):
+    """A job with everything its request, launch record and result hold,
+    but for the command and file paths: every instance, each failure's
+    traceback, and what the job ran with. ``config`` shows each secret only
+    as set."""
+
     instances: list[InstanceResult] = []
     failures: list[Failure] = []
-
-
-class FinishedResponse(JobSummary):
-    """A job that ended with a result. ``recent_output`` is the log's tail
-    when the outcome is ``error``, and None otherwise."""
-
-    state: Literal[JobState.FINISHED] = JobState.FINISHED
-    outcome: Outcome
-    returncode: int | None
-    artifacts: Artifacts
-    recent_output: str | None = None
-
-
-class InterruptedResponse(JobSummary):
-    """A job that ended without a result: it was killed, or its process
-    died. Nothing it did counts."""
-
-    state: Literal[JobState.INTERRUPTED] = JobState.INTERRUPTED
-    interruption: Interruption = Interruption.DIED
-    artifacts: Artifacts
-    recent_output: str = ""
-
-
-JobStatusResult = Annotated[
-    Union[
-        QueuedResponse, RunningResponse, FinishedResponse, InterruptedResponse
-    ],
-    Field(discriminator="state"),
-]
+    returncode: int | None = None
+    queued_at: str = ""
+    started_at: str | None = None
+    install_from: str = ""
+    repo: RepoState | None = None
+    config: dict[str, str] = {}
 
 
 class LogsResponse(BaseModel):
@@ -451,49 +434,25 @@ class ErrorsResponse(BaseModel):
     log_path: str = ""
 
 
-class ArtifactsResponse(BaseModel):
-    job_id: str = ""
-    artifacts: Artifacts | None = None
-    request: JobRequest | None = None
-    record: JobRecord | None = None
-    result: JobResult | None = None
-    exists: ExistsFlags | None = None
-
-
-class JobListing(BaseModel):
-    """One row in a job listing."""
-
-    job_id: str = ""
-    state: JobState = JobState.RUNNING
-    interruption: Interruption | None = None
-    outcome: Outcome | None = None
-    returncode: int | None = None
-    feature: str = ""
-    scenario: str = ""
-    release: str = ""
-    machine_type: str = ""
-    campaign_id: str = ""
-    queued_at: str = ""
-    started_at: str | None = None
-    finished_at: str | None = None
-    artifacts: Artifacts | None = None
-
-
 class ListJobsResponse(BaseModel):
-    jobs: list[JobListing] = []
+    """Queued and running jobs, then ended ones, most recently queued first,
+    capped at ``limit``; ``total`` counts every match and ``truncated`` says
+    some were left out. ``pools`` gives each pool's max jobs and busy lanes,
+    so a queued job's wait is explained."""
+
+    jobs: list[JobRow | FullJobRow] = []
     pools: list[PoolUsage] = []
-    total_ended: int = 0
-    truncated: bool = False
-    limit_clamped: bool = False
-
-
-class ResultsResponse(BaseModel):
-    """One result per matching job, most recently started first."""
-
-    results: list[JobSummary] = []
     total: int = 0
     truncated: bool = False
     limit_clamped: bool = False
+
+
+class WaitForJobResponse(BaseModel):
+    """A job as it stands when it ended, or when the wait ran out, which
+    ``timed_out`` says."""
+
+    job: JobRow | FullJobRow
+    timed_out: bool = False
 
 
 class KillJobResponse(BaseModel):

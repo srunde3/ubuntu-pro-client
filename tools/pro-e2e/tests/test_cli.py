@@ -798,8 +798,10 @@ class TestJobs:
         assert listed["jobs"] == []
         assert [p["pool"] for p in listed["pools"]] == ["lxd", "cloud", "wsl"]
 
-    def test_results_of_no_jobs_are_empty(self, command):
-        assert command("job", "results")["results"] == []
+    def test_a_filtered_full_listing_of_no_jobs_is_empty(self, command):
+        listed = command("job", "list", "--state", "finished", "--full")
+
+        assert (listed["jobs"], listed["total"]) == ([], 0)
 
     def test_an_unknown_job_is_an_error(self, command):
         error = command("job", "kill", "no-such-job", expect=2)

@@ -137,11 +137,9 @@ def test_a_campaign_runs_its_jobs_side_by_side(monkeypatch, tmp_path):
     # The jobs really ran side by side, by their own clocks.
     spans = []
     for status in statuses:
-        artifacts = service.job_artifacts(status.job_id)
-        assert artifacts.record.campaign_id == CAMPAIGN_ID
-        spans.append(
-            (artifacts.record.started_at, artifacts.result.finished_at)
-        )
+        row = service.job_status(status.job_id, full=True)
+        assert row.campaign_id == CAMPAIGN_ID
+        spans.append((row.started_at, row.finished_at))
     assert _most_at_once(spans) == LANES, spans
 
     # Every recorded job left artifacts behind to inspect.
@@ -208,7 +206,7 @@ def test_pause_with_kill_stops_a_real_job_and_run_redoes_it(
         assert unit().attempts[-1].interrupted
         # The job's process group really went away.
         _wait_for(
-            lambda: service.job_artifacts(killed_job).result is not None,
+            lambda: service.job_status(killed_job).state == "interrupted",
             CAMPAIGN_TIMEOUT_SECONDS,
             "the killed job to exit",
         )

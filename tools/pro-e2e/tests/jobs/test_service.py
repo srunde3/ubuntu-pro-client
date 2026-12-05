@@ -13,11 +13,15 @@ from pro_e2e.jobs.domain.limits import (
     DEFAULT_JOB_LIST_LIMIT,
     MAX_JOB_LIST_LIMIT,
     MAX_LOG_LINES,
-    MAX_RESULTS_LIMIT,
 )
 from pro_e2e.jobs.domain.pools import Pool
 from pro_e2e.jobs.messages import (
     Failure,
+    FailureSummary,
+    FullJobRow,
+    InstanceResult,
+    InstanceStatus,
+    InstanceSummary,
     JobRecord,
     JobRequest,
     JobState,
@@ -826,7 +830,7 @@ def test_a_wait_that_runs_out_returns_the_queued_job(tmp_path):
         "j2", max_wait_seconds=5, poll_interval_seconds=1
     )
 
-    assert (result.state, result.timed_out) == ("queued", True)
+    assert (result.job.state, result.timed_out) == ("queued", True)
 
 
 def test_a_job_gets_behave_settings_only_from_the_config(tmp_path):
@@ -958,42 +962,116 @@ def test_every_job_state_has_an_expected_status():
 def test_job_status_reads_the_state_off_disk(tmp_path, state, expected):
     service = job_service(tmp_path, arrange(tmp_path, state))
 
-    payload = service.job_status(JOB_ID)
+    row = service.job_status(JOB_ID)
 
-    assert (payload.state, getattr(payload, "outcome", None)) == expected
-
-
-def test_a_finished_job_reports_its_recorded_result(tmp_path):
-    launched(tmp_path)
-    launcher = FakeJobLauncher(tmp_path)
-    launcher.finish(JOB_ID, Outcome.FAILED, returncode=1, failures=[FAILURE])
-    service = job_service(tmp_path, launcher)
-
-    payload = service.job_status(JOB_ID).model_dump(mode="json")
-
-    assert payload["outcome"] == "failed"
-    assert payload["returncode"] == 1
-    assert payload["failures"] == [FAILURE.model_dump(mode="json")]
-    assert payload["recent_output"] is None
-    assert payload["release"] == "jammy"
+    assert (row.state, row.outcome) == expected
 
 
-def test_a_job_that_established_nothing_shows_its_output(tmp_path):
-    launched(tmp_path)
+PASSED_ROW = InstanceResult(
+    id="features/cli/attach.feature:9",
+    name="Attach -- @1.1 rows",
+    status=InstanceStatus.PASSED,
+)
+FAILED_ROW = InstanceResult(
+    id="features/cli/attach.feature:10",
+    name="Attach -- @1.2 rows",
+    status=InstanceStatus.FAILED,
+)
+FRAMES = 'Traceback (most recent call last):\n  File "steps.py", line 4'
+FAILURE_WITH_FRAMES = FAILURE.model_copy(update={"traceback": FRAMES})
+
+
+def failed_job(tmp_path):
+    """A finished job with one instance passed and one failed."""
+    launched(
+        tmp_path,
+        queued_at="T0",
+        started_at="T1",
+        install_from="proposed",
+        campaign_id="1234567",
+        repo=RepoState(root="/repo", commit="abc"),
+        config={"contract_token": "<set>"},
+    )
     launcher = FakeJobLauncher(tmp_path)
     launcher.finish(
         JOB_ID,
-        Outcome.ERROR,
-        returncode=2,
-        log="tox failed\n",
-        reason="the job left no readable report",
+        Outcome.FAILED,
+        returncode=1,
+        instances=[PASSED_ROW, FAILED_ROW],
+        failures=[FAILURE_WITH_FRAMES],
     )
-    service = job_service(tmp_path, launcher)
+    return job_service(tmp_path, launcher)
 
-    payload = service.job_status(JOB_ID).model_dump(mode="json")
 
-    assert payload["reason"] == "the job left no readable report"
-    assert "tox failed" in payload["recent_output"]
+def test_a_brief_row_shows_what_did_not_pass_without_tracebacks(tmp_path):
+    service = failed_job(tmp_path)
+
+    row = service.job_status(JOB_ID)
+
+    assert row.model_dump(mode="json") == {
+        "job_id": JOB_ID,
+        "state": "finished",
+        "interruption": None,
+        "feature": "features/cli/attach.feature",
+        "scenario": UNIT_SCENARIO,
+        "release": "jammy",
+        "machine_type": "lxd-container",
+        "outcome": "failed",
+        "reason": "",
+        "campaign_id": "1234567",
+        "queue_position": None,
+        "finished_at": "T1",
+        "instances": [
+            InstanceSummary(
+                id=FAILED_ROW.id, status=InstanceStatus.FAILED
+            ).model_dump(mode="json")
+        ],
+        "failures": [
+            FailureSummary(
+                instance=FAILURE.instance,
+                step=FAILURE.step,
+                status=FAILURE.status,
+                message=FAILURE.message,
+                message_omitted=0,
+            ).model_dump(mode="json")
+        ],
+    }
+
+
+def test_a_full_row_adds_everything_the_job_s_files_hold(tmp_path):
+    service = failed_job(tmp_path)
+
+    row = service.job_status(JOB_ID, full=True)
+
+    assert row == FullJobRow(
+        job_id=JOB_ID,
+        state=JobState.FINISHED,
+        feature="features/cli/attach.feature",
+        scenario=UNIT_SCENARIO,
+        release="jammy",
+        machine_type="lxd-container",
+        outcome=Outcome.FAILED,
+        campaign_id="1234567",
+        finished_at="T1",
+        instances=[PASSED_ROW, FAILED_ROW],
+        failures=[FAILURE_WITH_FRAMES],
+        returncode=1,
+        queued_at="T0",
+        started_at="T1",
+        install_from="proposed",
+        repo=RepoState(root="/repo", commit="abc"),
+        config={"contract_token": "<set>"},
+    )
+
+
+def test_a_queued_job_s_row_has_its_place_in_the_queue(tmp_path):
+    service = queue_service(tmp_path, FakeJobLauncher(tmp_path), ["j1", "j2"])
+    start(service, "lxd-container")
+    start(service, "lxd-container")
+
+    row = service.job_status("j2", full=True)
+
+    assert (row.queue_position, row.started_at, row.repo) == (1, None, None)
 
 
 def test_a_killed_job_is_interrupted_whatever_tox_returned(tmp_path):
@@ -1018,7 +1096,6 @@ def test_reading_a_job_never_writes_its_result(tmp_path):
 
     service.job_status(JOB_ID)
     service.list_jobs()
-    service.job_results()
 
     assert not job_file(tmp_path, JOB_ID, "result.json").exists()
 
@@ -1035,7 +1112,11 @@ def test_wait_for_completion_returns_once_the_job_ends(tmp_path):
         JOB_ID, max_wait_seconds=5, poll_interval_seconds=0.01
     )
 
-    assert (result.state, result.outcome) == ("finished", Outcome.PASSED)
+    assert (result.job.state, result.job.outcome, result.timed_out) == (
+        "finished",
+        Outcome.PASSED,
+        False,
+    )
 
 
 def test_wait_for_completion_returns_an_interrupted_job(tmp_path):
@@ -1048,8 +1129,10 @@ def test_wait_for_completion_returns_an_interrupted_job(tmp_path):
         JOB_ID, max_wait_seconds=5, poll_interval_seconds=0.01
     )
 
-    assert (result.state, result.interruption) == ("interrupted", "died")
-    assert "line2" in result.recent_output
+    assert (result.job.state, result.job.interruption) == (
+        "interrupted",
+        "died",
+    )
 
 
 def test_wait_for_completion_times_out_on_a_running_job(tmp_path):
@@ -1059,10 +1142,17 @@ def test_wait_for_completion_times_out_on_a_running_job(tmp_path):
 
     result = service.wait_for_job(
         JOB_ID, max_wait_seconds=5, poll_interval_seconds=1
-    ).model_dump(mode="json")
+    )
 
-    assert (result["state"], result["timed_out"]) == ("running", True)
-    assert "line2" in result["recent_output"]
+    assert (result.job.state, result.timed_out) == ("running", True)
+
+
+def test_a_full_wait_returns_the_full_row(tmp_path):
+    service = failed_job(tmp_path)
+
+    result = service.wait_for_job(JOB_ID, max_wait_seconds=1, full=True)
+
+    assert result.job == service.job_status(JOB_ID, full=True)
 
 
 @pytest.mark.parametrize(
@@ -1072,10 +1162,10 @@ def test_wait_for_completion_times_out_on_a_running_job(tmp_path):
         lambda service: service.job_status("nope"),
         lambda service: service.job_logs("nope"),
         lambda service: service.job_errors("nope"),
-        lambda service: service.job_artifacts("nope"),
         lambda service: service.kill_job("nope"),
+        lambda service: service.list_jobs(job_ids=["nope"]),
     ],
-    ids=["wait", "status", "logs", "errors", "artifacts", "kill"],
+    ids=["wait", "status", "logs", "errors", "kill", "list"],
 )
 def test_an_unknown_job_id_is_actionable(tmp_path, call):
     service = job_service(tmp_path, FakeJobLauncher(tmp_path))
@@ -1225,32 +1315,17 @@ def test_get_errors_digests_the_log(tmp_path):
     assert result["log_path"] == str(log)
 
 
-def test_get_artifacts_reports_paths_record_and_result(tmp_path):
-    launched(tmp_path, feature="features/a.feature")
-    launcher = FakeJobLauncher(tmp_path)
-    launcher.finish(JOB_ID, log="line\n")
-    job_file(tmp_path, JOB_ID, "report.json").write_text("[]")
-    service = job_service(tmp_path, launcher)
-
-    result = service.job_artifacts(JOB_ID).model_dump(mode="json")
-
-    assert result["exists"] == {
-        "request": True,
-        "record": True,
-        "result": True,
-        "stdout_log": True,
-        "json_report": True,
-    }
-    assert result["record"]["feature"] == "features/a.feature"
-    assert result["result"]["outcome"] == "passed"
-    assert result["artifacts"]["job_dir"] == str(tmp_path / JOB_ID)
-
-
 # ---- listing ----
 
 
-def listed(tmp_path, launcher, job_id, started_at, state):
-    launched(tmp_path, job_id=job_id, started_at=started_at)
+def listed(tmp_path, launcher, job_id, queued_at, state, **request):
+    launched(
+        tmp_path,
+        job_id=job_id,
+        queued_at=queued_at,
+        launch=state != JobState.QUEUED,
+        **request,
+    )
     if state == JobState.RUNNING:
         launcher.running.add(job_id)
     elif state == JobState.FINISHED:
@@ -1273,10 +1348,28 @@ def test_list_jobs_reads_every_job_off_disk(tmp_path):
     }
 
 
-def test_list_jobs_keeps_running_jobs_and_caps_the_rest(tmp_path):
+def test_open_jobs_come_first_then_ended_ones_most_recent_first(tmp_path):
+    launcher = FakeJobLauncher(tmp_path)
+    listed(tmp_path, launcher, "old-done", "T1", JobState.FINISHED)
+    listed(tmp_path, launcher, "running", "T2", JobState.RUNNING)
+    listed(tmp_path, launcher, "new-done", "T3", JobState.FINISHED)
+    listed(tmp_path, launcher, "queued", "T4", JobState.QUEUED)
+    service = job_service(tmp_path, launcher)
+
+    result = service.list_jobs()
+
+    assert [job.job_id for job in result.jobs] == [
+        "queued",
+        "running",
+        "new-done",
+        "old-done",
+    ]
+
+
+def test_the_limit_caps_the_whole_list(tmp_path):
     launcher = FakeJobLauncher(tmp_path)
     listed(tmp_path, launcher, "running", "T0", JobState.RUNNING)
-    for number in range(DEFAULT_JOB_LIST_LIMIT + 2):
+    for number in range(DEFAULT_JOB_LIST_LIMIT):
         listed(
             tmp_path,
             launcher,
@@ -1289,9 +1382,11 @@ def test_list_jobs_keeps_running_jobs_and_caps_the_rest(tmp_path):
     result = service.list_jobs()
 
     assert result.jobs[0].job_id == "running"
-    assert len(result.jobs) == DEFAULT_JOB_LIST_LIMIT + 1
-    assert result.total_ended == DEFAULT_JOB_LIST_LIMIT + 2
-    assert result.truncated is True
+    assert (len(result.jobs), result.total, result.truncated) == (
+        DEFAULT_JOB_LIST_LIMIT,
+        DEFAULT_JOB_LIST_LIMIT + 1,
+        True,
+    )
 
 
 def test_list_jobs_is_not_truncated_under_the_limit(tmp_path):
@@ -1301,7 +1396,7 @@ def test_list_jobs_is_not_truncated_under_the_limit(tmp_path):
 
     result = service.list_jobs(limit=5)
 
-    assert result.truncated is False
+    assert (result.total, result.truncated) == (1, False)
 
 
 def test_list_jobs_limit_is_clamped_when_too_high(tmp_path):
@@ -1315,139 +1410,122 @@ def test_list_jobs_limit_is_clamped_when_too_high(tmp_path):
 def test_list_jobs_rejects_a_non_positive_limit(tmp_path):
     service = job_service(tmp_path, FakeJobLauncher(tmp_path))
 
-    with pytest.raises(JobServiceError, match="positive"):
+    with pytest.raises(JobServiceError):
         service.list_jobs(limit=0)
 
 
-# ---- results ----
+def test_list_jobs_shows_the_pools(tmp_path):
+    service = job_service(tmp_path, FakeJobLauncher(tmp_path))
+
+    result = service.list_jobs()
+
+    assert [pool.pool for pool in result.pools] == [p.value for p in Pool]
 
 
-def test_get_results_reports_one_result_per_job(tmp_path):
-    launched(tmp_path, release="resolute", machine_type="lxd-vm")
+def test_a_full_listing_has_full_rows(tmp_path):
+    service = failed_job(tmp_path)
+
+    result = service.list_jobs(full=True)
+
+    assert result.jobs == [service.job_status(JOB_ID, full=True)]
+
+
+def test_list_jobs_filters_by_job_id(tmp_path):
     launcher = FakeJobLauncher(tmp_path)
-    launcher.finish(JOB_ID, Outcome.FAILED, failures=[FAILURE])
+    listed(tmp_path, launcher, JOB_ID, "T1", JobState.FINISHED)
+    listed(tmp_path, launcher, OTHER_JOB_ID, "T2", JobState.FINISHED)
     service = job_service(tmp_path, launcher)
 
-    result = service.job_results(job_ids=[JOB_ID]).model_dump(mode="json")
+    result = service.list_jobs(job_ids=[JOB_ID])
 
-    (job,) = result["results"]
-    assert result["total"] == 1
-    assert job["state"] == "finished"
-    assert (job["release"], job["machine_type"]) == ("resolute", "lxd-vm")
-    assert job["outcome"] == "failed"
-    assert job["failures"][0]["message"] == "boom"
+    assert [r.job_id for r in result.jobs] == [JOB_ID]
 
 
-def test_get_results_filters_by_feature_file_newest_first(tmp_path):
+def test_list_jobs_filters_by_feature_file_newest_first(tmp_path):
     launcher = FakeJobLauncher(tmp_path)
-    for job_id, feature, started in [
+    for job_id, feature, queued in [
         ("older", "features/a.feature", "T1"),
         ("newer", "features/a.feature", "T2"),
         ("other", "features/b.feature", "T3"),
     ]:
-        launched(tmp_path, job_id=job_id, feature=feature, started_at=started)
-        launcher.finish(job_id)
+        listed(
+            tmp_path,
+            launcher,
+            job_id,
+            queued,
+            JobState.FINISHED,
+            feature=feature,
+        )
     service = job_service(tmp_path, launcher)
 
-    result = service.job_results(feature="features/a.feature")
+    result = service.list_jobs(feature="features/a.feature")
 
-    assert [r.job_id for r in result.results] == ["newer", "older"]
+    assert [r.job_id for r in result.jobs] == ["newer", "older"]
 
 
-def test_get_results_filters_by_status(tmp_path):
+def test_list_jobs_filters_by_state(tmp_path):
     launcher = FakeJobLauncher(tmp_path)
     launched(tmp_path, job_id=JOB_ID)
     launched(tmp_path, job_id=OTHER_JOB_ID)
     launcher.running.add(OTHER_JOB_ID)
     service = job_service(tmp_path, launcher)
 
-    result = service.job_results(state="interrupted")
+    result = service.list_jobs(state="interrupted")
 
-    assert [r.job_id for r in result.results] == [JOB_ID]
+    assert [r.job_id for r in result.jobs] == [JOB_ID]
 
 
-def test_get_results_rejects_an_invalid_state(tmp_path):
+def test_list_jobs_rejects_an_invalid_state(tmp_path):
     service = job_service(tmp_path, FakeJobLauncher(tmp_path))
 
-    with pytest.raises(JobServiceError, match="Invalid state filter"):
-        service.job_results(state="bogus")
+    with pytest.raises(JobServiceError):
+        service.list_jobs(state="bogus")
 
 
-def test_get_results_refuses_a_value_neither_catalog_nor_job_has(tmp_path):
+def test_list_jobs_refuses_a_value_neither_catalog_nor_job_has(tmp_path):
     launched(tmp_path)
     service = job_service(tmp_path, FakeJobLauncher(tmp_path))
 
     with pytest.raises(JobServiceError):
-        service.job_results(release="nobel")
+        service.list_jobs(release="nobel")
 
 
-def test_get_results_accepts_a_value_only_a_job_has(tmp_path):
+def test_list_jobs_accepts_a_value_only_a_job_has(tmp_path):
     # A job run from another checkout names a feature this one lacks.
     launched(tmp_path, feature="features/elsewhere.feature")
     service = job_service(tmp_path, FakeJobLauncher(tmp_path))
 
-    result = service.job_results(feature="features/elsewhere.feature")
+    result = service.list_jobs(feature="features/elsewhere.feature")
 
-    assert [r.job_id for r in result.results] == [JOB_ID]
+    assert [r.job_id for r in result.jobs] == [JOB_ID]
 
 
-def test_get_results_refuses_a_file_that_cannot_be_parsed(tmp_path):
+def test_list_jobs_refuses_a_file_that_cannot_be_parsed(tmp_path):
     service = unreadable_checkout(tmp_path)
 
     with pytest.raises(UnreadableFeatureError) as error:
-        service.job_results(feature=BROKEN.path)
+        service.list_jobs(feature=BROKEN.path)
 
     assert error.value.feature == BROKEN
 
 
-def test_get_results_filters_by_a_broken_file_a_job_ran(tmp_path):
+def test_list_jobs_filters_by_a_broken_file_a_job_ran(tmp_path):
     # The job ran before the file broke, so its results are still there.
     launched(tmp_path, feature=BROKEN.path)
     service = unreadable_checkout(tmp_path)
 
-    result = service.job_results(feature=BROKEN.path)
+    result = service.list_jobs(feature=BROKEN.path)
 
-    assert [r.job_id for r in result.results] == [JOB_ID]
+    assert [r.job_id for r in result.jobs] == [JOB_ID]
 
 
-def test_get_results_accepts_a_catalog_value_no_job_has(tmp_path):
+def test_list_jobs_accepts_a_catalog_value_no_job_has(tmp_path):
     repo_root = _make_repo_with_outline(tmp_path)
     service = _make_service(
         FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path / "jobs"),
         launcher=FakeJobLauncher(tmp_path / "jobs"),
     )
 
-    result = service.job_results(release="resolute")
+    result = service.list_jobs(release="resolute")
 
-    assert result.results == []
-
-
-def test_get_results_rejects_a_non_positive_limit(tmp_path):
-    service = job_service(tmp_path, FakeJobLauncher(tmp_path))
-
-    with pytest.raises(JobServiceError, match="positive"):
-        service.job_results(limit=0)
-
-
-def test_get_results_truncates_at_the_limit(tmp_path):
-    launcher = FakeJobLauncher(tmp_path)
-    shown = 2
-    for number in range(shown + 1):
-        job_id = "job-{}".format(number)
-        launched(tmp_path, job_id=job_id, started_at="T{}".format(number))
-        launcher.finish(job_id)
-    service = job_service(tmp_path, launcher)
-
-    result = service.job_results(limit=shown)
-
-    assert len(result.results) == shown
-    assert result.total == shown + 1
-    assert result.truncated is True
-
-
-def test_get_results_limit_is_clamped_when_too_high(tmp_path):
-    service = job_service(tmp_path, FakeJobLauncher(tmp_path))
-
-    result = service.job_results(limit=MAX_RESULTS_LIMIT + 1)
-
-    assert result.limit_clamped is True
+    assert result.jobs == []

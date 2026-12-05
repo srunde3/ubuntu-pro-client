@@ -51,19 +51,23 @@ def test_write_and_read_record_roundtrip(tmp_path):
     assert store.read_record("jobx") == record
 
 
-def test_log_tail_and_lines(tmp_path):
+def test_log_lines(tmp_path):
     store = _store(tmp_path)
     (job_file(tmp_path, "jobx", "stdout.log")).write_text(
         "a\nb\nc\n", encoding="utf-8"
     )
-    assert store.log_tail("jobx", 2) == "b\nc"
-    assert store.read_log_lines("jobx") == ["a", "b", "c"]
+
+    lines = store.read_log_lines("jobx")
+
+    assert lines == ["a", "b", "c"]
 
 
-def test_log_tail_missing(tmp_path):
+def test_a_missing_log_has_no_lines(tmp_path):
     store = _store(tmp_path)
-    assert store.log_tail("nope", 5) == "Waiting for output..."
-    assert store.read_log_lines("nope") == []
+
+    lines = store.read_log_lines("nope")
+
+    assert lines == []
 
 
 def test_exists_and_list_job_ids(tmp_path):

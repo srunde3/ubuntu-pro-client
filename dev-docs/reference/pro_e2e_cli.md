@@ -21,11 +21,9 @@ tool, with the same response shape:
 | --- | --- |
 | `job run` | `run_job` |
 | `job list` | `list_jobs` |
-| `job results` | `job_results` |
 | `job wait` | `wait_for_job` |
 | `job errors` | `job_errors` |
 | `job logs` | `job_logs` |
-| `job artifacts` | `job_artifacts` |
 | `job kill` | `kill_job` |
 | `campaign create` | `create_campaign` |
 | `campaign list` | `list_campaigns` |
@@ -80,7 +78,7 @@ Queue one unit's job, and start it at once if its pool has a free lane.
 
 ```bash
 uv run pro-e2e job run FEATURE SCENARIO --release NAME \
-  --machine-type NAME [--install-from SOURCE] [--wait]
+  --machine-type NAME [--install-from SOURCE] [--wait] [--full]
 ```
 
 * `FEATURE`: A path that `feature list` returns.
@@ -90,33 +88,32 @@ uv run pro-e2e job run FEATURE SCENARIO --release NAME \
 * `--install-from SOURCE`: Defaults to `local`.
 * `--wait`: Wait for the job to end, as `job wait` does, and print that
   instead.
-* `--max-wait SECONDS`, `--interval SECONDS`: For `--wait`. Default `1800`
-  and `5`.
+* `--max-wait SECONDS`, `--interval SECONDS`, `--full`: For `--wait`, as
+  `job wait` takes them.
 
 ## job list
 
-Queued and running jobs, then the most recently ended ones, and each pool's
-max jobs and busy lanes.
+Jobs and what came of them: queued and running jobs first, then ended ones,
+each group most recently queued first, and each pool's max jobs and busy
+lanes. A row is brief by default: the unit, the state, the outcome and
+reason, the instances that did not pass, and each failing step's whole
+message.
 
-* `--limit N`: Most ended jobs to list. Defaults to `20`.
-
-## job results
-
-What came of each job: its state and, once it finished, its result: the
-outcome, the reason, each of the unit's instances and the failing steps.
-
-* `--job-id ID`: Only this job. Repeatable.
+* `--job-id ID`: Only this job. Repeatable. An unknown job is an error.
 * `--feature PATH`, `--scenario NAME` (an exact name), `--release NAME`,
   `--machine-type NAME`, `--state STATE`: Filters.
-* `--limit N`: Defaults to `20`.
+* `--limit N`: Most jobs to list, over the whole list. Defaults to `20`.
+* `--full`: Full rows: every instance, each failure's traceback, and what
+  the job ran with (repo, install source, config, times, return code).
 
-## job wait, errors, logs, artifacts, kill
+## job wait, errors, logs, kill
 
 Each takes a `JOB_ID`.
 
 * `job wait JOB_ID`: Wait for the job to end. A wait that runs out returns
   the job as it stands, with `timed_out: true`. `--max-wait SECONDS` and
-  `--interval SECONDS` default to `1800` and `5`. The `wait_for_job` tool
+  `--interval SECONDS` default to `1800` and `5`. The job is its `job list`
+  row, brief, or full with `--full`. The `wait_for_job` tool
   caps its wait at the server's `PRO_E2E_MCP_POLL_TIMEOUT`, because an MCP
   client gives up on a request after its own timeout; the command has no
   such limit.
@@ -124,7 +121,6 @@ Each takes a `JOB_ID`.
 * `job logs JOB_ID`: Part of the job's log, every line numbered. `--lines N`
   (default `100`), `--start N`, `--pattern REGEX` and `--context N` (default
   `3`).
-* `job artifacts JOB_ID`: The job's files, its request, record and result.
 * `job kill JOB_ID`: Kill a queued or running job. It ends interrupted,
   never as a failure.
 

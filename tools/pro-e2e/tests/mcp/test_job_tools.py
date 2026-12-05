@@ -37,11 +37,9 @@ async def test_mcp_lists_expected_tools():
         "find_scenarios",
         "run_job",
         "list_jobs",
-        "job_results",
         "wait_for_job",
         "job_errors",
         "job_logs",
-        "job_artifacts",
         "kill_job",
         "create_campaign",
         "list_campaigns",
@@ -293,9 +291,11 @@ async def test_mcp_run_job_wait_and_log_flow(monkeypatch, tmp_path):
             },
         )
         completed_payload = result_json(completed_result)
-        assert completed_payload["state"] == "finished"
-        assert completed_payload["outcome"] == "passed"
-        assert "artifacts" in completed_payload
+        completed = completed_payload["job"]
+        assert (completed["state"], completed["outcome"]) == (
+            "finished",
+            "passed",
+        )
 
         logs_result = await client.call_tool(
             "job_logs", {"job_id": job_id, "lines": 2}
@@ -303,28 +303,18 @@ async def test_mcp_run_job_wait_and_log_flow(monkeypatch, tmp_path):
         logs_payload = result_json(logs_result)
         assert logs_payload["text"] == "2: line2\n3: line3"
 
-        artifacts_result = await client.call_tool(
-            "job_artifacts", {"job_id": job_id}
+        jobs_result = await client.call_tool(
+            "list_jobs", {"job_ids": [job_id]}
         )
-        artifacts_payload = result_json(artifacts_result)
-        assert artifacts_payload["exists"]["stdout_log"] is True
-
-        jobs_result = await client.call_tool("list_jobs", {})
         jobs_payload = result_json(jobs_result)
-        assert job_id in {job["job_id"] for job in jobs_payload["jobs"]}
+        # One row for one job, however it is asked for.
+        assert jobs_payload["jobs"] == [completed]
 
-        results_result = await client.call_tool(
-            "job_results", {"job_ids": [job_id]}
+        full_result = await client.call_tool(
+            "list_jobs", {"job_ids": [job_id], "full": True}
         )
-        results_payload = result_json(results_result)
-        assert results_payload["total"] == 1
-        (result,) = results_payload["results"]
-        assert result["job_id"] == job_id
-        assert result["outcome"] == "passed"
-        assert result["failures"] == []
-        # One result for one job, however it is asked for.
-        for key in ("state", "outcome", "instances", "failures", "release"):
-            assert result[key] == completed_payload[key]
+        (full,) = result_json(full_result)["jobs"]
+        assert full["install_from"] == "local"
 
 
 @pytest.mark.asyncio

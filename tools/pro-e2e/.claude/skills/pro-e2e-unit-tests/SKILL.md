@@ -48,7 +48,7 @@ Good: the name says the exact value is irrelevant, and the id comes from the arr
 # Any count: the test is about the limit, not the number.
 SHOWN = 2
 
-result = service.job_results(limit=SHOWN)
+result = service.list_jobs(limit=SHOWN)
 ```
 
 ```python
@@ -66,8 +66,8 @@ OTHER_JOB_ID = "job-from-another-run"
 Bad: bare literals. Is `2` special? Which of `"1"` and `"2"` is the job under test?
 
 ```python
-service.job_results(limit=2)
-service.job_results(job_ids=["1"])
+service.list_jobs(limit=2)
+service.list_jobs(job_ids=["1"])
 assert [r.job_id for r in results] == ["1", "2"]
 ```
 

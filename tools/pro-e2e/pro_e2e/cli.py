@@ -66,7 +66,6 @@ from pro_e2e.jobs.domain.limits import (
     DEFAULT_JOB_LIST_LIMIT,
     DEFAULT_LOG_CONTEXT,
     DEFAULT_LOG_LINES,
-    DEFAULT_RESULTS_LIMIT,
     DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     DEFAULT_WAIT_TIMEOUT_SECONDS,
 )
@@ -217,15 +216,13 @@ def _command_job_run(args: argparse.Namespace) -> BaseModel:
     )
     if not args.wait:
         return started
-    return service.wait_for_job(started.job_id, args.max_wait, args.interval)
+    return service.wait_for_job(
+        started.job_id, args.max_wait, args.interval, args.full
+    )
 
 
 def _command_job_list(args: argparse.Namespace) -> BaseModel:
-    return _jobs(args).list_jobs(limit=args.limit)
-
-
-def _command_job_results(args: argparse.Namespace) -> BaseModel:
-    return _jobs(args).job_results(
+    return _jobs(args).list_jobs(
         job_ids=args.job_id or None,
         feature=args.feature or "",
         scenario=args.scenario or "",
@@ -233,11 +230,14 @@ def _command_job_results(args: argparse.Namespace) -> BaseModel:
         machine_type=args.machine_type or "",
         state=args.state or "",
         limit=args.limit,
+        full=args.full,
     )
 
 
 def _command_job_wait(args: argparse.Namespace) -> BaseModel:
-    return _jobs(args).wait_for_job(args.job_id, args.max_wait, args.interval)
+    return _jobs(args).wait_for_job(
+        args.job_id, args.max_wait, args.interval, args.full
+    )
 
 
 def _command_job_errors(args: argparse.Namespace) -> BaseModel:
@@ -252,10 +252,6 @@ def _command_job_logs(args: argparse.Namespace) -> BaseModel:
         context=args.context,
         start=args.start,
     )
-
-
-def _command_job_artifacts(args: argparse.Namespace) -> BaseModel:
-    return _jobs(args).job_artifacts(args.job_id)
 
 
 def _command_job_kill(args: argparse.Namespace) -> BaseModel:
@@ -607,6 +603,14 @@ def _add_wait(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_full(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="everything about each item instead of the brief answer",
+    )
+
+
 def _add_job_commands(subparsers: Any) -> None:
     jobs = _group(subparsers, "job", "run behave jobs and read what they did")
 
@@ -625,6 +629,7 @@ def _add_job_commands(subparsers: Any) -> None:
         "--wait", action="store_true", help="wait for the job to end"
     )
     _add_wait(run)
+    _add_full(run)
 
     listed = _verb(
         jobs,
@@ -632,18 +637,14 @@ def _add_job_commands(subparsers: Any) -> None:
         "queued and running jobs, then ended ones",
         _command_job_list,
     )
+    listed.add_argument("--job-id", action="append", dest="job_id")
+    listed.add_argument("--feature")
+    listed.add_argument("--scenario", help="a scenario's exact name")
+    listed.add_argument("--release")
+    listed.add_argument("--machine-type", dest="machine_type")
+    listed.add_argument("--state", choices=[s.value for s in JobState])
     listed.add_argument("--limit", type=int, default=DEFAULT_JOB_LIST_LIMIT)
-
-    results = _verb(
-        jobs, "results", "what came of each job", _command_job_results
-    )
-    results.add_argument("--job-id", action="append", dest="job_id")
-    results.add_argument("--feature")
-    results.add_argument("--scenario", help="a scenario's exact name")
-    results.add_argument("--release")
-    results.add_argument("--machine-type", dest="machine_type")
-    results.add_argument("--state", choices=[s.value for s in JobState])
-    results.add_argument("--limit", type=int, default=DEFAULT_RESULTS_LIMIT)
+    _add_full(listed)
 
     for name, help_text, handler in (
         ("wait", "wait for a job to end", _command_job_wait),
@@ -653,13 +654,13 @@ def _add_job_commands(subparsers: Any) -> None:
             _command_job_errors,
         ),
         ("logs", "part of a job's log", _command_job_logs),
-        ("artifacts", "a job's files and records", _command_job_artifacts),
         ("kill", "kill a queued or running job", _command_job_kill),
     ):
         verb = _verb(jobs, name, help_text, handler)
         verb.add_argument("job_id", metavar="JOB_ID")
         if name == "wait":
             _add_wait(verb)
+            _add_full(verb)
         if name == "logs":
             verb.add_argument("--lines", type=int, default=DEFAULT_LOG_LINES)
             verb.add_argument("--pattern", help="a regex to search for")

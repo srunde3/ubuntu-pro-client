@@ -1,12 +1,25 @@
-"""The catalog's types as the DTOs the job service returns."""
+"""The catalog's types and a job's files as the DTOs the job service
+returns."""
+
+from typing import Any, NamedTuple
 
 from pro_e2e.jobs.domain import catalog
+from pro_e2e.jobs.domain.jobs import interruption
 from pro_e2e.jobs.messages import (
     Combo,
     Dimensions,
     DimensionValue,
     ExamplesBlock,
+    FailureSummary,
     FeatureCatalogEntry,
+    FullJobRow,
+    InstanceStatus,
+    InstanceSummary,
+    JobRecord,
+    JobRequest,
+    JobResult,
+    JobRow,
+    JobState,
     ScenarioSummary,
     UnreadableFeature,
 )
@@ -70,3 +83,71 @@ def to_dimensions(dimensions: catalog.Dimensions) -> Dimensions:
 
 def to_unreadable(feature: catalog.UnreadableFeature) -> UnreadableFeature:
     return UnreadableFeature(path=feature.path, error=feature.error)
+
+
+class JobFiles(NamedTuple):
+    """What a job's files say: its request, its launch record (None before
+    it launched), its result (None before it ended), and the state read off
+    them and its lock. ``queue_position`` is set while it is queued."""
+
+    job_id: str
+    state: JobState
+    request: JobRequest
+    record: JobRecord | None
+    result: JobResult | None
+    queue_position: int | None
+
+
+def job_row(files: JobFiles, full: bool) -> JobRow | FullJobRow:
+    """One job as a listing shows it, briefly or in full."""
+    request, record, result = files.request, files.record, files.result
+    fields: dict[str, Any] = dict(
+        job_id=files.job_id,
+        state=files.state,
+        interruption=(
+            interruption(result)
+            if files.state == JobState.INTERRUPTED
+            else None
+        ),
+        feature=request.feature,
+        scenario=request.scenario,
+        release=request.release,
+        machine_type=request.machine_type,
+        outcome=result.outcome if result is not None else None,
+        reason=result.reason if result is not None else "",
+        campaign_id=request.campaign_id,
+        queue_position=files.queue_position,
+        finished_at=result.finished_at if result is not None else None,
+    )
+    if full:
+        return FullJobRow(
+            **fields,
+            instances=list(result.instances) if result is not None else [],
+            failures=list(result.failures) if result is not None else [],
+            returncode=result.returncode if result is not None else None,
+            queued_at=request.queued_at,
+            started_at=record.started_at if record is not None else None,
+            install_from=request.install_from,
+            repo=record.repo if record is not None else None,
+            config=dict(record.config) if record is not None else {},
+        )
+    return JobRow(
+        **fields,
+        instances=[
+            InstanceSummary(
+                id=instance.id, status=instance.status, reason=instance.reason
+            )
+            for instance in (result.instances if result is not None else [])
+            if instance.status != InstanceStatus.PASSED
+        ],
+        failures=[
+            FailureSummary(
+                instance=failure.instance,
+                step=failure.step,
+                status=failure.status,
+                message=failure.message,
+                message_omitted=failure.message_omitted,
+            )
+            for failure in (result.failures if result is not None else [])
+        ],
+    )
