@@ -59,6 +59,23 @@ class FeatureDetail:
 
 
 @dataclass(frozen=True)
+class UnreadableFeature:
+    """A feature file in the checkout that cannot be parsed, and why."""
+
+    path: str
+    error: str
+
+
+@dataclass(frozen=True)
+class Catalog:
+    """Every feature in a checkout, sorted by path, and every feature file
+    that cannot be parsed."""
+
+    features: list[FeatureDetail]
+    unreadable: list[UnreadableFeature]
+
+
+@dataclass(frozen=True)
 class FeatureCatalogEntry:
     """A feature as a catalog listing shows it."""
 

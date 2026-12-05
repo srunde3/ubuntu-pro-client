@@ -13,6 +13,7 @@ other.
 - `list_features` -- lightweight catalog of feature files.
   - Each entry: `path`, `title`, `scenario_count`, `requires_config`, `releases`, `machine_types`.
   - Optional `release`, `machine_type` and `tag` filters keep only features with at least one matching scenario.
+  - `unreadable` lists every feature file that cannot be parsed, with `path` and the parser's `error`, whatever the filters.
 - `describe_feature` -- full detail for a single feature (`feature` must be a path from `list_features`).
   - Returns its title, tags, required config, and every scenario: name, type, tags, required config, `Examples` column names, and the distinct `(release, machine_type)` combos it supports.
 - `list_dimensions` -- every distinct `release` and `machine_type` (substrate) used across the whole suite, each with a count of scenarios that reference it.
@@ -240,6 +241,7 @@ and campaign lives in the server's state directory.
 ## Safety constraints
 
 - `feature` must be one of the paths returned by `list_features`.
+- A call that names a feature file that cannot be parsed is refused with the parser's error, and so is a campaign whose scope covers one.
 - A job is exactly one unit: `scenario`, `release` and `machine_type` are required.
 - Cloud machine types are blocked by default and require `pro-e2e config set max_jobs.cloud N`.
 - Concurrent jobs are capped per pool: one LXD job and one WSL job by default.

@@ -328,8 +328,9 @@ async def healthcheck(request):
         "entry per feature (path, title, scenario_count, requires_config, and "
         "the releases and machine_types it covers). Optional release, "
         "machine_type and tag filters keep only features with at least "
-        "one matching scenario. Use describe_feature for full per-scenario "
-        "detail."
+        "one matching scenario. unreadable lists every feature file that "
+        "cannot be parsed, with the parser's error, whatever the filters. "
+        "Use describe_feature for full per-scenario detail."
     )
 )
 def list_features(
@@ -684,7 +685,8 @@ def job_artifacts(job_id: JobId) -> ArtifactsResponse:
         "attempted, and what each attempt established. Units are built only "
         "from the combinations each scenario actually supports, so the "
         "campaign is never a Cartesian product. Omit every filter to cover "
-        "the whole suite. Use list_dimensions first to discover valid "
+        "the whole suite. A scope that covers a feature file that cannot be "
+        "parsed is refused. Use list_dimensions first to discover valid "
         "release and machine_type values. Returns the unit count so the "
         "scope can be confirmed before any test runs. max_jobs sets how "
         "many of its jobs may be in flight at once in each pool the units "

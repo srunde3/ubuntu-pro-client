@@ -44,6 +44,13 @@ class FeatureCatalogEntry(BaseModel):
     machine_types: list[str] = []
 
 
+class UnreadableFeature(BaseModel):
+    """A feature file that cannot be parsed, and the parser's error."""
+
+    path: str = ""
+    error: str = ""
+
+
 class DimensionValue(BaseModel):
     """A distinct release or machine_type with its scenario count."""
 
@@ -258,6 +265,7 @@ class ExistsFlags(BaseModel):
 class ListFeaturesResponse(BaseModel):
     repo_root: str = ""
     features: list[FeatureCatalogEntry] = []
+    unreadable: list[UnreadableFeature] = []
 
 
 class DescribeFeatureResponse(BaseModel):

@@ -73,6 +73,35 @@ async def test_create_campaign_records_scope_and_install_source(repo):
     assert campaign["install_from"] == "proposed"
 
 
+# A Gherkin syntax error on line 5: a step outside any scenario.
+BROKEN_FEATURE = """Feature: Broken
+
+  Scenario: Fine so far
+    Given a `jammy` `lxd-container` machine
+  Bogus line here
+"""
+
+
+@pytest.mark.asyncio
+async def test_create_campaign_names_a_broken_feature_file_in_scope(repo):
+    (repo / "features" / "broken.feature").write_text(BROKEN_FEATURE)
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.call_tool(
+            "create_campaign",
+            {
+                "campaign_id": "1234567",
+                "features": ["features/broken.feature"],
+            },
+        )
+        listed = await client.call_tool("list_campaigns", {})
+
+    error_text = result_error_text(result)
+    assert "features/broken.feature" in error_text
+    assert 'line 5: "Bogus line here"' in error_text
+    assert result_json(listed)["campaigns"] == []
+
+
 @pytest.mark.asyncio
 async def test_creating_the_same_campaign_twice_is_an_error(repo):
     async with create_connected_server_and_client_session(mcp) as client:

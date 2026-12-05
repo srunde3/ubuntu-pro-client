@@ -17,6 +17,7 @@ from pro_e2e.jobs.adapters import (
     LocalJobResultStoreFactory,
 )
 from pro_e2e.jobs.domain import layout
+from pro_e2e.jobs.domain.catalog import Catalog
 from pro_e2e.jobs.domain.config import CheckoutConfig
 from pro_e2e.jobs.domain.jobs import Invocation
 from pro_e2e.jobs.domain.logs import LogDigest
@@ -220,24 +221,40 @@ class FakeJobLauncher:
 
 
 class FakeFramework:
-    """A ``Framework`` whose observations are scripted.
+    """A ``Framework`` whose catalog and observations are scripted.
 
-    ``observed`` is what ``observe`` returns; ``observe`` raises ``error``
-    when one is given, and calls ``on_observe`` first when one is given.
+    ``catalog`` and ``unreadable`` are the features and unreadable files
+    ``catalog`` returns. ``invocation`` raises ``invocation_error`` when one
+    is given. ``observed`` is what ``observe`` returns; ``observe`` raises
+    ``error`` when one is given, and calls ``on_observe`` first when one is
+    given.
     """
 
     def __init__(
-        self, *, catalog=(), observed=None, error=None, on_observe=None
+        self,
+        *,
+        catalog=(),
+        unreadable=(),
+        invocation_error=None,
+        observed=None,
+        error=None,
+        on_observe=None,
     ):
         self._catalog = list(catalog)
+        self._unreadable = list(unreadable)
+        self.invocation_error = invocation_error
         self.observed = observed
         self.error = error
         self.on_observe = on_observe
 
     def catalog(self, repo_root):
-        return list(self._catalog)
+        return Catalog(
+            features=list(self._catalog), unreadable=list(self._unreadable)
+        )
 
     def invocation(self, repo_root, unit, report):
+        if self.invocation_error is not None:
+            raise self.invocation_error
         return Invocation(command=["true"], instances=[])
 
     def environment(self, inherited, options, install_from):

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from behave.parser import parse_file
+from behave.parser import ParserError, parse_file
 
 
 @dataclass
@@ -62,6 +62,31 @@ class FeatureDetail:
     tags: List[str]
     requires_config: List[str]
     scenarios: List[ScenarioSummary]
+
+
+@dataclass
+class UnreadableFeature:
+    """A feature file that cannot be parsed, and why."""
+
+    path: str
+    error: str
+
+
+@dataclass
+class Catalog:
+    """Every feature file under ``features/``: those that parse, and those
+    that do not."""
+
+    features: List[FeatureDetail]
+    unreadable: List[UnreadableFeature]
+
+
+class FeatureParseError(Exception):
+    """Raised when a feature file cannot be parsed. ``error`` says why."""
+
+    def __init__(self, error: str) -> None:
+        super().__init__(error)
+        self.error = error
 
 
 @dataclass
@@ -238,20 +263,31 @@ def summarize_feature(feature: Any) -> FeatureDetail:
 _detail_cache: Dict[str, Tuple[float, FeatureDetail]] = {}
 
 
-def discover_feature_details(repo_root: Path) -> List[FeatureDetail]:
-    """Return parsed metadata for every feature file, sorted by path."""
+def discover_features(repo_root: Path) -> Catalog:
+    """Return parsed metadata for every feature file, and every file that
+    cannot be parsed, each sorted by path."""
     features_dir = repo_root / "features"
     if not features_dir.exists():
-        return []
+        return Catalog(features=[], unreadable=[])
 
     details: List[FeatureDetail] = []
+    unreadable: List[UnreadableFeature] = []
     for path in sorted(features_dir.rglob("*.feature")):
-        summary = _read_feature_detail(path)
+        rel_path = str(path.relative_to(repo_root)).replace("\\", "/")
+        try:
+            summary = _read_feature_detail(path)
+        except FeatureParseError as exc:
+            unreadable.append(
+                UnreadableFeature(path=rel_path, error=exc.error)
+            )
+            continue
         if summary is None:
             continue
-        rel_path = str(path.relative_to(repo_root)).replace("\\", "/")
         details.append(_with_path(summary, rel_path))
-    return sorted(details, key=lambda detail: detail.path)
+    return Catalog(
+        features=sorted(details, key=lambda detail: detail.path),
+        unreadable=unreadable,
+    )
 
 
 def _with_path(detail: FeatureDetail, path: str) -> FeatureDetail:
@@ -261,6 +297,26 @@ def _with_path(detail: FeatureDetail, path: str) -> FeatureDetail:
         tags=detail.tags,
         requires_config=detail.requires_config,
         scenarios=detail.scenarios,
+    )
+
+
+def _parse(path: Path) -> Any:
+    """The behave ``Feature`` in the file at ``path``, or None for a file
+    with no feature. Raises FeatureParseError if it cannot be parsed."""
+    try:
+        return parse_file(str(path))
+    except ParserError as exc:
+        # str() would add the absolute path; the caller names the file.
+        raise FeatureParseError(_one_line(str(exc.args[0]))) from exc
+    except Exception as exc:
+        raise FeatureParseError(
+            _one_line(str(exc)) or type(exc).__name__
+        ) from exc
+
+
+def _one_line(message: str) -> str:
+    return " ".join(
+        line.strip() for line in message.splitlines() if line.strip()
     )
 
 
@@ -275,10 +331,7 @@ def _read_feature_detail(path: Path) -> Optional[FeatureDetail]:
     if cached is not None and cached[0] == mtime:
         return cached[1]
 
-    try:
-        feature = parse_file(str(path))
-    except Exception:
-        return None
+    feature = _parse(path)
     if feature is None:
         return None
 
@@ -294,12 +347,10 @@ def instances_of(
     feature file at ``path`` on one ``(release, machine_type)``.
 
     An outline runs once per Examples row on that combo, and behave names
-    each run after its row. A file that cannot be parsed has none.
+    each run after its row. Raises FeatureParseError if the file cannot be
+    parsed.
     """
-    try:
-        feature = parse_file(str(path))
-    except Exception:
-        return []
+    feature = _parse(path)
     found: List[ScenarioInstance] = []
     for candidate in getattr(feature, "scenarios", []) or []:
         if getattr(candidate, "name", "") != scenario:

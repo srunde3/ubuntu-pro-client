@@ -5,10 +5,12 @@ from pathlib import Path
 from typing import Any, Callable, ContextManager
 
 from pro_e2e.jobs.domain.catalog import (
+    Catalog,
     CatalogFilter,
     FeatureDetail,
     FilterValues,
     UnitMatch,
+    UnreadableFeature,
     aggregate_dimensions,
     catalog_entry,
     filter_values,
@@ -89,6 +91,7 @@ from pro_e2e.jobs.messages import (
 )
 from pro_e2e.jobs.ports import (
     ConfigStore,
+    FeatureParseError,
     Framework,
     JobLauncher,
     JobResultStore,
@@ -103,6 +106,7 @@ from pro_e2e.jobs.views import (
     to_combo,
     to_dimensions,
     to_scenario_summary,
+    to_unreadable,
 )
 
 logger = logging.getLogger(__name__)
@@ -139,6 +143,25 @@ class UnknownJobError(JobServiceError):
         super().__init__(
             f"Unknown job_id: {job_id}. Call list_jobs to see " "known jobs."
         )
+
+
+class UnreadableFeatureError(JobServiceError):
+    """Raised when a call names a feature file that cannot be parsed."""
+
+    def __init__(self, feature: UnreadableFeature) -> None:
+        super().__init__(
+            f"Feature cannot be parsed: {feature.path}: "
+            f"{feature.error.rstrip('.')}. Fix the file, then call again."
+        )
+        self.feature = feature
+
+
+def _refuse_unreadable(feature: str | None, catalog: Catalog) -> None:
+    """Refuse a feature that is on disk but cannot be parsed, naming the
+    parser's error rather than calling it unknown."""
+    for unreadable in catalog.unreadable:
+        if unreadable.path == feature:
+            raise UnreadableFeatureError(unreadable)
 
 
 # Where a caller finds the values each filter may name.
@@ -217,7 +240,8 @@ class JobService:
         except ValueError as exc:
             raise JobServiceError(str(exc)) from exc
 
-        details = self._framework.catalog(resolved_repo_root)
+        catalog = self._framework.catalog(resolved_repo_root)
+        details = catalog.features
         _refuse_unknown(
             {
                 CatalogFilter.RELEASE: release,
@@ -240,6 +264,7 @@ class JobService:
         return ListFeaturesResponse(
             repo_root=str(resolved_repo_root),
             features=features,
+            unreadable=[to_unreadable(file) for file in catalog.unreadable],
         )
 
     def describe_feature(
@@ -253,8 +278,9 @@ class JobService:
             raise JobServiceError(str(exc)) from exc
 
         normalized = normalize_feature_arg(feature)
-        details = self._framework.catalog(resolved_repo_root)
-        for detail in details:
+        catalog = self._framework.catalog(resolved_repo_root)
+        _refuse_unreadable(normalized, catalog)
+        for detail in catalog.features:
             if detail.path == normalized:
                 return DescribeFeatureResponse(
                     feature=detail.path,
@@ -279,7 +305,7 @@ class JobService:
         except ValueError as exc:
             raise JobServiceError(str(exc)) from exc
 
-        details = self._framework.catalog(resolved_repo_root)
+        details = self._framework.catalog(resolved_repo_root).features
         dimensions = to_dimensions(aggregate_dimensions(details))
         return ListDimensionsResponse(
             repo_root=str(resolved_repo_root),
@@ -308,7 +334,7 @@ class JobService:
         except ValueError as exc:
             raise JobServiceError(str(exc)) from exc
 
-        details = self._framework.catalog(resolved_repo_root)
+        details = self._framework.catalog(resolved_repo_root).features
         _refuse_unknown(
             {
                 CatalogFilter.RELEASE: release,
@@ -447,10 +473,9 @@ class JobService:
             raise JobServiceError(str(exc)) from exc
 
         normalized = normalize_feature_arg(feature)
-        features = {
-            detail.path: detail
-            for detail in self._framework.catalog(resolved_repo_root)
-        }
+        catalog = self._framework.catalog(resolved_repo_root)
+        _refuse_unreadable(normalized, catalog)
+        features = {detail.path: detail for detail in catalog.features}
         if normalized not in features:
             raise JobServiceError(
                 f"Feature is not listed by list_features: {feature}"
@@ -469,11 +494,14 @@ class JobService:
         results = self._results.bind(self._jobs_dir())
         job_id = job_id or self._new_job_id()
         write_targets = results.write_targets(job_id)
-        invocation = self._framework.invocation(
-            resolved_repo_root,
-            Unit(feature, scenario, release, machine_type),
-            write_targets.json_report,
-        )
+        try:
+            invocation = self._framework.invocation(
+                resolved_repo_root,
+                Unit(feature, scenario, release, machine_type),
+                write_targets.json_report,
+            )
+        except FeatureParseError as exc:
+            raise UnreadableFeatureError(exc.feature) from exc
         if record is not None:
             record()
         try:
@@ -863,7 +891,14 @@ class JobService:
             CatalogFilter.MACHINE_TYPE: machine_type or None,
         }
         if any(value is not None for value in given.values()):
-            _refuse_unknown(given, self._result_filter_values(requests))
+            catalog = self._checkout_catalog()
+            if normalized_feature not in {
+                r.feature for r in requests.values()
+            }:
+                _refuse_unreadable(normalized_feature, catalog)
+            _refuse_unknown(
+                given, self._result_filter_values(catalog, requests)
+            )
 
         matched: list[tuple[str, JobListing]] = []
         for job_id, request in requests.items():
@@ -893,16 +928,20 @@ class JobService:
             limit_clamped=limit_clamped,
         )
 
-    def _result_filter_values(
-        self, requests: dict[str, JobRequest]
-    ) -> FilterValues:
-        """What a job_results filter may name: anything the checkout's
-        catalog has, or any job ran, for a job run from another checkout."""
+    def _checkout_catalog(self) -> Catalog:
+        """The catalog of the server's own checkout."""
         try:
             repo_root = self._workspace.resolve_repo_root(None)
         except ValueError as exc:
             raise JobServiceError(str(exc)) from exc
-        catalog = filter_values(self._framework.catalog(repo_root))
+        return self._framework.catalog(repo_root)
+
+    def _result_filter_values(
+        self, checkout: Catalog, requests: dict[str, JobRequest]
+    ) -> FilterValues:
+        """What a job_results filter may name: anything the checkout's
+        catalog has, or any job ran, for a job run from another checkout."""
+        catalog = filter_values(checkout.features)
         ran = {
             CatalogFilter.FEATURE: {r.feature for r in requests.values()},
             CatalogFilter.SCENARIO: {r.scenario for r in requests.values()},

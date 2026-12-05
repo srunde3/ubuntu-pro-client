@@ -15,7 +15,7 @@ from typing import (
     Sequence,
 )
 
-from pro_e2e.jobs.domain.catalog import FeatureDetail
+from pro_e2e.jobs.domain.catalog import Catalog, UnreadableFeature
 from pro_e2e.jobs.domain.config import CheckoutConfig
 from pro_e2e.jobs.domain.jobs import Invocation, Unit
 from pro_e2e.jobs.domain.logs import LogDigest
@@ -33,6 +33,14 @@ from pro_e2e.jobs.messages import (
 
 class JobStartError(Exception):
     """Raised by a JobLauncher when a job's process cannot be started."""
+
+
+class FeatureParseError(Exception):
+    """Raised by a Framework when a unit's feature file cannot be parsed."""
+
+    def __init__(self, feature: UnreadableFeature) -> None:
+        super().__init__(f"{feature.path}: {feature.error}")
+        self.feature = feature
 
 
 class Lease(Protocol):
@@ -119,9 +127,9 @@ class Framework(Protocol):
     unit runs) and interpretation (what a job's files say).
     """
 
-    def catalog(self, repo_root: Path) -> list[FeatureDetail]:
-        """Every feature in the checkout, sorted by path. A file that cannot
-        be parsed is left out."""
+    def catalog(self, repo_root: Path) -> Catalog:
+        """Every feature in the checkout, sorted by path, and every feature
+        file that cannot be parsed, with why."""
         ...
 
     def invocation(
@@ -129,7 +137,8 @@ class Framework(Protocol):
     ) -> Invocation:
         """How to run ``unit`` in ``repo_root``, writing its report to
         ``report``, and the unit's own instances. Called once, when the job
-        is queued."""
+        is queued. Raises FeatureParseError if the unit's feature file
+        cannot be parsed."""
         ...
 
     def environment(

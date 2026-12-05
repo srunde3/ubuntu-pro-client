@@ -3,6 +3,8 @@
 import dataclasses
 import os
 
+import pytest
+
 from pro_e2e.behave import parser
 
 
@@ -189,13 +191,13 @@ ubuntu-advantage-tools installed
 """
 
 
-def test_discover_feature_details_parses_scenarios(tmp_path):
+def test_discover_features_parses_scenarios(tmp_path):
     (tmp_path / "features" / "cli").mkdir(parents=True)
     (tmp_path / "features" / "cli" / "sample.feature").write_text(
         _SAMPLE_FEATURE, encoding="utf-8"
     )
 
-    details = parser.discover_feature_details(tmp_path)
+    details = parser.discover_features(tmp_path).features
 
     assert len(details) == 1
     assert details[0].path == "features/cli/sample.feature"
@@ -206,29 +208,67 @@ def test_discover_feature_details_parses_scenarios(tmp_path):
     ]
 
 
-def test_discover_feature_details_skips_unparseable(tmp_path):
+# behave's own words for the broken line, without the absolute path its
+# exception's str() adds.
+NOT_GHERKIN = "This is not gherkin\n"
+NOT_GHERKIN_ERROR = (
+    'Parser failure in state=initial at line 1: "This is not gherkin" '
+    "REASON: No feature found."
+)
+
+
+def test_discover_features_lists_an_unparseable_file_with_its_error(
+    tmp_path,
+):
     (tmp_path / "features").mkdir(parents=True)
     (tmp_path / "features" / "broken.feature").write_text(
-        "This is not gherkin: {[}\nScenario without feature\n",
-        encoding="utf-8",
+        NOT_GHERKIN, encoding="utf-8"
     )
 
-    assert parser.discover_feature_details(tmp_path) == []
+    found = parser.discover_features(tmp_path)
+
+    assert found == parser.Catalog(
+        features=[],
+        unreadable=[
+            parser.UnreadableFeature(
+                path="features/broken.feature", error=NOT_GHERKIN_ERROR
+            )
+        ],
+    )
 
 
-def test_discover_feature_details_uses_mtime_cache(tmp_path):
+def test_a_file_that_is_not_text_is_unreadable(tmp_path):
+    (tmp_path / "features").mkdir(parents=True)
+    (tmp_path / "features" / "binary.feature").write_bytes(b"\xff\xfe")
+
+    found = parser.discover_features(tmp_path)
+
+    assert [file.path for file in found.unreadable] == [
+        "features/binary.feature"
+    ]
+
+
+def test_an_empty_file_has_no_feature_and_is_not_listed(tmp_path):
+    (tmp_path / "features").mkdir(parents=True)
+    (tmp_path / "features" / "empty.feature").write_text("")
+
+    found = parser.discover_features(tmp_path)
+
+    assert found == parser.Catalog(features=[], unreadable=[])
+
+
+def test_discover_features_uses_mtime_cache(tmp_path):
     features_dir = tmp_path / "features"
     features_dir.mkdir(parents=True)
     feature_path = features_dir / "sample.feature"
     feature_path.write_text(_SAMPLE_FEATURE, encoding="utf-8")
-
-    first = parser.discover_feature_details(tmp_path)
-    assert first[0].title == "Sample feature"
-
+    parser.discover_features(tmp_path)
     stat = feature_path.stat()
     feature_path.write_text("Feature: Changed\n", encoding="utf-8")
     os.utime(feature_path, (stat.st_atime, stat.st_mtime))
-    cached = parser.discover_feature_details(tmp_path)
+
+    cached = parser.discover_features(tmp_path).features
+
     assert cached[0].title == "Sample feature"
 
 
@@ -298,3 +338,13 @@ def test_a_combo_the_scenario_lacks_has_no_instances(tmp_path):
         parser.instances_of(_shared(tmp_path), "Shared", "xenial", "lxd-vm")
         == []
     )
+
+
+def test_instances_of_an_unparseable_file_raise_its_error(tmp_path):
+    path = tmp_path / "broken.feature"
+    path.write_text(NOT_GHERKIN, encoding="utf-8")
+
+    with pytest.raises(parser.FeatureParseError) as error:
+        parser.instances_of(path, "Shared", "jammy", "lxd-container")
+
+    assert error.value.error == NOT_GHERKIN_ERROR

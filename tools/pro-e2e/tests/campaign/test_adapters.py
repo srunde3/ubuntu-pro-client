@@ -19,6 +19,7 @@ from pro_e2e.campaign.adapters import (
 )
 from pro_e2e.campaign.domain.bundle import BundleEntry
 from pro_e2e.campaign.domain.classify import JobStatus
+from pro_e2e.campaign.domain.discovery import UnreadableFeaturesError
 from pro_e2e.campaign.domain.records import (
     CampaignError,
     CampaignRecord,
@@ -384,7 +385,11 @@ class TestCatalogFeatureReader:
                 )
             ],
         )
-        reader = CatalogFeatureReader(lambda repo_root: [feature])
+        reader = CatalogFeatureReader(
+            lambda repo_root: catalog.Catalog(
+                features=[feature], unreadable=[]
+            )
+        )
 
         units = reader.discover_units(tmp_path, Scope())
 
@@ -392,8 +397,23 @@ class TestCatalogFeatureReader:
             Unit("features/a.feature", "A", "jammy", "lxd-container")
         ]
 
+    def test_a_file_that_cannot_be_parsed_refuses_the_scope(self, tmp_path):
+        broken = catalog.UnreadableFeature(
+            path="features/broken.feature", error="any parser error"
+        )
+        reader = CatalogFeatureReader(
+            lambda repo_root: catalog.Catalog(features=[], unreadable=[broken])
+        )
+
+        with pytest.raises(UnreadableFeaturesError) as error:
+            reader.discover_units(tmp_path, Scope())
+
+        assert error.value.unreadable == {broken.path: broken.error}
+
     def test_an_empty_catalog_is_rejected(self, tmp_path):
-        reader = CatalogFeatureReader(lambda repo_root: [])
+        reader = CatalogFeatureReader(
+            lambda repo_root: catalog.Catalog(features=[], unreadable=[])
+        )
 
         with pytest.raises(CampaignError, match="no features found"):
             reader.discover_units(tmp_path, Scope())

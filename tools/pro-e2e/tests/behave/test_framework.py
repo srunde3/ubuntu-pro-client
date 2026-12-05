@@ -1,10 +1,13 @@
 """behave as the test framework: the catalog it reads, mapped for the tool."""
 
+import pytest
+
 from pro_e2e.behave import parser
 from pro_e2e.behave.framework import BehaveFramework, to_feature
 from pro_e2e.jobs.domain import catalog
 from pro_e2e.jobs.domain.jobs import Unit
 from pro_e2e.jobs.messages import Instance
+from pro_e2e.jobs.ports import FeatureParseError
 
 SAMPLE_FEATURE = """\
 @uses.config.contract_token
@@ -26,13 +29,41 @@ def test_the_catalog_is_the_parsed_feature_files(tmp_path):
     (tmp_path / "features").mkdir()
     (tmp_path / "features" / "sample.feature").write_text(SAMPLE_FEATURE)
 
-    features = BehaveFramework().catalog(tmp_path)
+    features = BehaveFramework().catalog(tmp_path).features
 
     assert [feature.path for feature in features] == [
         "features/sample.feature"
     ]
     assert features[0].title == "Sample feature"
     assert [s.name for s in features[0].scenarios] == ["Attach on a machine"]
+
+
+# Not Gherkin: behave finds no feature in it.
+NOT_GHERKIN = "not gherkin\n"
+
+
+def test_a_file_that_cannot_be_parsed_is_in_the_catalog_with_why(tmp_path):
+    (tmp_path / "features").mkdir()
+    (tmp_path / "features" / "broken.feature").write_text(NOT_GHERKIN)
+
+    found = BehaveFramework().catalog(tmp_path)
+
+    assert found.features == []
+    assert [file.path for file in found.unreadable] == [
+        "features/broken.feature"
+    ]
+    assert found.unreadable[0].error
+
+
+def test_the_invocation_of_a_file_that_cannot_be_parsed_raises(tmp_path):
+    (tmp_path / "features").mkdir()
+    (tmp_path / "features" / "broken.feature").write_text(NOT_GHERKIN)
+    unit = Unit("./features/broken.feature", "Any", "jammy", "lxd-container")
+
+    with pytest.raises(FeatureParseError) as error:
+        BehaveFramework().invocation(tmp_path, unit, tmp_path / "report.json")
+
+    assert error.value.feature.path == "features/broken.feature"
 
 
 def test_every_field_of_a_parsed_feature_reaches_the_catalog():

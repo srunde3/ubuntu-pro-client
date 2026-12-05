@@ -1,6 +1,6 @@
 # Decisions
 
-Each decision has an ID that stays fixed. Where a review doc gave it an ID first, the Source column keeps that ID (R1 to R12 from the architecture review, Q1 to Q5 from the framework seam design).
+Each decision has an ID that stays fixed. Where a review doc gave it an ID first, the Source column keeps that ID (R1 to R12 and D1 to D15 from the architecture review, Q1 to Q5 from the framework seam design).
 
 ## One checkout per server, and no process owns the work
 
@@ -44,6 +44,7 @@ Each decision has an ID that stays fixed. Where a review doc gave it an ID first
 | DEC-16 | Shape the service and CLI first: what a response carries, and how many calls a task takes. Tune MCP defaults, limits and schema size separately. | Token cost justifies only the tuning. | |
 | DEC-17 | Parameters use the glossary's terms (`feature`, `scenario`, `release`, `machine_type`) and the existing taxonomy (a combo is `{release, machine_type}`). Combos stay dimension-agnostic, and outputs invent no notation. | The same thing reads the same way everywhere. | |
 | DEC-18 | Every list that grows takes a `limit` and reports `total` and `truncated`. Unknown filter values are refused. | Bounded responses, and a typo is an error rather than an empty result. | |
+| DEC-49 | A feature file that cannot be parsed stays in view. The catalog carries it with the parser's error, and `list_features` lists it under `unreadable` whatever the filters. A call that names it is refused with that error, and so is a campaign whose scope covers it. | An agent that breaks a file's Gherkin learns why from the next call that names it, and a campaign never covers less than its scope says. | D10 |
 
 ## State is files, sized for one campaign
 

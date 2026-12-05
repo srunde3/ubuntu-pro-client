@@ -8,6 +8,7 @@ from pro_e2e.jobs.messages import (
     ExamplesBlock,
     FeatureCatalogEntry,
     ScenarioSummary,
+    UnreadableFeature,
 )
 
 
@@ -65,3 +66,7 @@ def to_dimensions(dimensions: catalog.Dimensions) -> Dimensions:
             for value in dimensions.machine_types
         ],
     )
+
+
+def to_unreadable(feature: catalog.UnreadableFeature) -> UnreadableFeature:
+    return UnreadableFeature(path=feature.path, error=feature.error)

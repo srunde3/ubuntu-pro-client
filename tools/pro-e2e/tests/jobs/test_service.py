@@ -7,6 +7,7 @@ from pro_e2e.jobs.adapters import (
     LocalJobResultStore,
     LocalJobResultStoreFactory,
 )
+from pro_e2e.jobs.domain import catalog
 from pro_e2e.jobs.domain.catalog import CatalogFilter
 from pro_e2e.jobs.domain.limits import (
     DEFAULT_JOB_LIST_LIMIT,
@@ -22,18 +23,21 @@ from pro_e2e.jobs.messages import (
     JobState,
     Outcome,
     RepoState,
+    UnreadableFeature,
 )
-from pro_e2e.jobs.ports import JobStartError
+from pro_e2e.jobs.ports import FeatureParseError, JobStartError
 from pro_e2e.jobs.service import (
     WHERE_FILTER_VALUES_ARE_LISTED,
     JobService,
     JobServiceError,
     UnknownJobError,
+    UnreadableFeatureError,
 )
 from tests.conftest import (
     UNIT_FEATURE,
     UNIT_SCENARIO,
     FakeConfigStore,
+    FakeFramework,
     FakeJobLauncher,
     FakeLanePool,
     FakeWorkspace,
@@ -284,27 +288,111 @@ def test_run_job_rejects_unlisted_feature(tmp_path):
         )
 
 
-def test_run_job_rejects_a_feature_file_that_cannot_be_parsed(tmp_path):
-    # The catalog leaves out what it cannot parse, so list_features never
-    # lists such a file.
-    repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
-    (repo_root / "features" / "broken.feature").write_text("not gherkin\n")
-    launcher = FakeJobLauncher()
-    service = _make_service(
-        FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path),
-        launcher=launcher,
+ATTACH_PATH = "features/cli/attach.feature"
+# A feature with the unit fixture's scenario on one combo.
+ATTACH = catalog.FeatureDetail(
+    path=ATTACH_PATH,
+    title="CLI attach",
+    tags=[],
+    requires_config=[],
+    scenarios=[
+        catalog.ScenarioSummary(
+            name=UNIT_SCENARIO,
+            type="scenario_outline",
+            tags=[],
+            requires_config=[],
+            example_columns=["release", "machine_type"],
+            combos=[catalog.Combo("jammy", "lxd-container")],
+        )
+    ],
+)
+# Any parser error: the service passes it on as it is.
+PARSE_ERROR = 'Parser failure in state=steps at line 9: "Bogus line"'
+BROKEN = catalog.UnreadableFeature(
+    path="features/broken.feature", error=PARSE_ERROR
+)
+
+
+def unreadable_checkout(tmp_path, launcher=None, **framework):
+    """A service over a checkout with one good feature and one file that
+    cannot be parsed."""
+    framework.setdefault("catalog", [ATTACH])
+    framework.setdefault("unreadable", [BROKEN])
+    return _make_service(
+        FakeWorkspace(repo_root=tmp_path, jobs_dir=tmp_path),
+        framework=FakeFramework(**framework),
+        launcher=launcher or FakeJobLauncher(tmp_path),
     )
 
-    with pytest.raises(
-        JobServiceError, match="Feature is not listed by list_features"
-    ):
+
+def test_list_features_lists_files_that_cannot_be_parsed(tmp_path):
+    service = unreadable_checkout(tmp_path)
+
+    result = service.list_features()
+
+    assert [feature.path for feature in result.features] == [ATTACH_PATH]
+    assert result.unreadable == [
+        UnreadableFeature(path=BROKEN.path, error=PARSE_ERROR)
+    ]
+
+
+def test_a_filtered_listing_still_lists_files_that_cannot_be_parsed(
+    tmp_path,
+):
+    # Whether the file matches the filter cannot be known.
+    service = unreadable_checkout(tmp_path)
+
+    result = service.list_features(release="jammy")
+
+    assert result.unreadable == [
+        UnreadableFeature(path=BROKEN.path, error=PARSE_ERROR)
+    ]
+
+
+def test_describe_feature_refuses_a_file_that_cannot_be_parsed(tmp_path):
+    service = unreadable_checkout(tmp_path)
+
+    with pytest.raises(UnreadableFeatureError) as error:
+        service.describe_feature(BROKEN.path)
+
+    assert error.value.feature == BROKEN
+
+
+def test_run_job_refuses_a_feature_file_that_cannot_be_parsed(tmp_path):
+    launcher = FakeJobLauncher(tmp_path)
+    service = unreadable_checkout(tmp_path, launcher)
+
+    with pytest.raises(UnreadableFeatureError) as error:
         service.run_job(
-            "features/broken.feature",
+            BROKEN.path,
             scenario=UNIT_SCENARIO,
             release="jammy",
             machine_type="lxd-container",
         )
+
+    assert error.value.feature == BROKEN
     assert launcher.calls == []
+    assert LocalJobResultStore(tmp_path).list_job_ids() == []
+
+
+def test_run_job_refuses_a_file_that_breaks_before_its_invocation(tmp_path):
+    # The file parsed for the catalog and broke before the invocation read
+    # it again.
+    broke = catalog.UnreadableFeature(path=ATTACH_PATH, error=PARSE_ERROR)
+    service = unreadable_checkout(
+        tmp_path, unreadable=[], invocation_error=FeatureParseError(broke)
+    )
+
+    with pytest.raises(UnreadableFeatureError) as error:
+        service.run_job(
+            ATTACH_PATH,
+            scenario=UNIT_SCENARIO,
+            release="jammy",
+            machine_type="lxd-container",
+        )
+
+    assert error.value.feature == broke
+    assert LocalJobResultStore(tmp_path).list_job_ids() == []
 
 
 def test_run_job_accepts_normalized_listed_feature(tmp_path):
@@ -1297,6 +1385,25 @@ def test_get_results_accepts_a_value_only_a_job_has(tmp_path):
     service = job_service(tmp_path, FakeJobLauncher(tmp_path))
 
     result = service.job_results(feature="features/elsewhere.feature")
+
+    assert [r.job_id for r in result.results] == [JOB_ID]
+
+
+def test_get_results_refuses_a_file_that_cannot_be_parsed(tmp_path):
+    service = unreadable_checkout(tmp_path)
+
+    with pytest.raises(UnreadableFeatureError) as error:
+        service.job_results(feature=BROKEN.path)
+
+    assert error.value.feature == BROKEN
+
+
+def test_get_results_filters_by_a_broken_file_a_job_ran(tmp_path):
+    # The job ran before the file broke, so its results are still there.
+    launched(tmp_path, feature=BROKEN.path)
+    service = unreadable_checkout(tmp_path)
+
+    result = service.job_results(feature=BROKEN.path)
 
     assert [r.job_id for r in result.results] == [JOB_ID]
 

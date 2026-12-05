@@ -154,6 +154,92 @@ async def test_mcp_find_scenarios_refuses_an_unknown_release(tmp_path):
     assert "list_dimensions" in error_text
 
 
+# A Gherkin syntax error on line 5: a step outside any scenario.
+BROKEN_FEATURE = """Feature: Broken
+
+  Scenario: Fine so far
+    Given a `jammy` `lxd-container` machine
+  Bogus line here
+"""
+BROKEN_PATH = "features/broken.feature"
+PARSE_ERROR = 'line 5: "Bogus line here"'
+
+
+def broken_checkout(tmp_path, monkeypatch):
+    """A checkout with one good feature file and one broken one, served by
+    a job service that starts nothing."""
+    repo_root = make_repo_with_feature(tmp_path / "repo")
+    (repo_root / BROKEN_PATH).write_text(BROKEN_FEATURE)
+    monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
+    launcher = FakeJobLauncher(tmp_path / "state" / "jobs")
+    monkeypatch.setattr(
+        server_module,
+        "_service",
+        make_service(LocalWorkspace(), launcher=launcher),
+    )
+    return repo_root, launcher
+
+
+@pytest.mark.asyncio
+async def test_mcp_list_features_shows_a_broken_feature_file(
+    tmp_path, monkeypatch
+):
+    repo_root, _ = broken_checkout(tmp_path, monkeypatch)
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.call_tool(
+            "list_features", {"repo_root": str(repo_root)}
+        )
+
+    payload = result_json(result)
+    assert [f["path"] for f in payload["features"]] == [
+        "features/cli/sample.feature"
+    ]
+    assert [f["path"] for f in payload["unreadable"]] == [BROKEN_PATH]
+    assert PARSE_ERROR in payload["unreadable"][0]["error"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_describe_feature_names_a_broken_file_and_its_error(
+    tmp_path, monkeypatch
+):
+    repo_root, _ = broken_checkout(tmp_path, monkeypatch)
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.call_tool(
+            "describe_feature",
+            {"feature": BROKEN_PATH, "repo_root": str(repo_root)},
+        )
+
+    error_text = result_error_text(result)
+    assert f"Feature cannot be parsed: {BROKEN_PATH}" in error_text
+    assert PARSE_ERROR in error_text
+
+
+@pytest.mark.asyncio
+async def test_mcp_run_job_refuses_a_broken_feature_file(
+    tmp_path, monkeypatch
+):
+    repo_root, launcher = broken_checkout(tmp_path, monkeypatch)
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.call_tool(
+            "run_job",
+            {
+                "feature": BROKEN_PATH,
+                "scenario": "Fine so far",
+                "release": "jammy",
+                "machine_type": "lxd-container",
+                "repo_root": str(repo_root),
+            },
+        )
+
+    error_text = result_error_text(result)
+    assert f"Feature cannot be parsed: {BROKEN_PATH}" in error_text
+    assert PARSE_ERROR in error_text
+    assert launcher.calls == []
+
+
 # A scenario of the real features/cli/attach.feature with a jammy
 # lxd-container row.
 REAL_UNIT_SCENARIO = "Attach command with json output"

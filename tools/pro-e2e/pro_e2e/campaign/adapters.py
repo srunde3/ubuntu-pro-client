@@ -45,7 +45,7 @@ from pro_e2e.campaign.ports import (
     QueueRefused,
 )
 from pro_e2e.jobs.domain import layout
-from pro_e2e.jobs.domain.catalog import FeatureDetail
+from pro_e2e.jobs.domain.catalog import Catalog
 
 
 def system_now() -> str:
@@ -331,12 +331,13 @@ class CatalogFeatureReader:
     catalog its jobs are validated against.
     """
 
-    def __init__(self, catalog: Callable[[Path], list[FeatureDetail]]) -> None:
+    def __init__(self, catalog: Callable[[Path], Catalog]) -> None:
         self._catalog = catalog
 
     def discover_units(self, repo_root: Path, scope: Scope) -> list[Unit]:
-        features = self._catalog(repo_root)
-        if not features:
+        found = self._catalog(repo_root)
+        features = found.features
+        if not features and not found.unreadable:
             raise CampaignError("no features found in {}".format(repo_root))
         return discovery.discover_units(
             [feature.path for feature in features],
@@ -352,6 +353,7 @@ class CatalogFeatureReader:
                 for feature in features
                 for scenario in feature.scenarios
             ],
+            {file.path: file.error for file in found.unreadable},
             scope,
         )
 

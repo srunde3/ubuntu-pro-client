@@ -8,7 +8,7 @@ a Cartesian product.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from pro_e2e.campaign.domain.records import (
     CampaignError,
@@ -28,16 +28,44 @@ class CatalogScenario:
     combos: tuple[tuple[str, str], ...]
 
 
+class UnreadableFeaturesError(CampaignError):
+    """Raised when feature files in a campaign's scope cannot be parsed, so
+    its units cannot be known. ``unreadable`` maps each file to why."""
+
+    def __init__(self, unreadable: Mapping[str, str]) -> None:
+        super().__init__(
+            "{} feature file(s) in scope cannot be parsed: {}. Fix them, or "
+            "leave them out of the features in scope".format(
+                len(unreadable),
+                "; ".join(
+                    "{}: {}".format(path, error)
+                    for path, error in sorted(unreadable.items())
+                ),
+            )
+        )
+        self.unreadable = dict(unreadable)
+
+
 def discover_units(
     features: Sequence[str],
     scenarios: Sequence[CatalogScenario],
+    unreadable: Mapping[str, str],
     scope: Scope,
 ) -> list[Unit]:
     """Every unit the catalog offers in ``scope``.
 
-    Raises CampaignError for a release, machine type or feature the catalog
-    does not have, rather than silently matching nothing.
+    ``unreadable`` maps each feature file that cannot be parsed to why.
+    Raises UnreadableFeaturesError when ``scope`` covers one of them, and
+    CampaignError for a release, machine type or feature the catalog does
+    not have, rather than silently matching nothing.
     """
+    unreadable_in_scope = {
+        path: error
+        for path, error in unreadable.items()
+        if not scope.feature or path in scope.feature
+    }
+    if unreadable_in_scope:
+        raise UnreadableFeaturesError(unreadable_in_scope)
     reject_unknown(
         scope.release,
         {release for s in scenarios for release, _ in s.combos},
