@@ -227,6 +227,17 @@ REPO_FIELDS = ("root", "commit", "branch", "dirty")
 SCOPE_FIELDS = ("feature", "scenario", "release", "machine_type")
 
 
+def scope_size(scope: Mapping[str, Sequence[str]]) -> dict[str, int]:
+    """How many values each scope filter names, from a scope's dict. Zero
+    means unrestricted."""
+    return {
+        "features": len(scope["feature"]),
+        "scenarios": len(scope["scenario"]),
+        "releases": len(scope["release"]),
+        "machine_types": len(scope["machine_type"]),
+    }
+
+
 class CampaignError(ValueError):
     """Invalid campaign input or stored record."""
 

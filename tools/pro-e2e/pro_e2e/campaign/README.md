@@ -229,19 +229,24 @@ its `campaigns/` subdirectory. Only `create_campaign` takes a `repo_root`: the
 checkout whose feature files define the scope and whose jobs run.
 
 - `create_campaign` -- plan a campaign and store it, starting nothing.
-  Returns the unit count so scope can be confirmed first. `max_jobs` takes
+  Returns the campaign's listing, `list_campaigns`' row, whose unit count
+  lets the scope be confirmed first. `max_jobs` takes
   `lxd`, `cloud` and `wsl`; each may not exceed the checkout's max jobs for
   that pool (`pro-e2e config`), and a campaign with units in a
   disabled pool is rejected. A campaign that would silently run
   slower than asked is rejected instead.
 - `list_campaigns` -- every stored campaign: its state, the header fields
   that identify it, and how many values each scope filter names.
-- `campaign_status` -- one campaign's counts, its jobs in flight in each pool,
-  the units in flight, and the units needing action, one unit per row or -- with `group_by=scenario` --
-  one scenario per row with its units bucketed by state, which is how a
-  scenario failing on every release reads at a glance. Either list is capped
-  at `problems_limit` (50 over MCP; 2000 from the CLI) with `problems_total`
-  alongside. Individual units are `unit_history`'s job.
+- `campaign_status` -- one campaign's listing, `latest_seq` (the newest
+  event's number, to follow events from now), its jobs in flight in each
+  pool, the units in flight, and the units needing action: one scenario per
+  row with its units bucketed by state, which is how a scenario failing on
+  every release reads at a glance, or with `group_by=unit` one unit per
+  row. Either list is capped at `problems_limit` (50 over MCP; 2000 from the
+  CLI) with `problems_total` and `truncated` alongside. `full` adds the
+  scope, the checkout, and for each problem unit what decided it: its
+  deciding job's first failing step and message, or the reason the job
+  gave. Individual units are `unit_history`'s job.
 - `control_campaign` -- `run` or `pause`, from any state. `run` sets the
   intent to run and queues what the campaign's max jobs allow at once; the
   server's reconcile, every 5 seconds and after every tool call, records
@@ -284,12 +289,14 @@ every response -- and `*` is everything. The MCP tool defaults to
 rather than quietly matching nothing, because a typo would otherwise look
 like a campaign that never emits.
 
-A `unit.failed` event carries the failing steps, their messages and their
-tracebacks, so a failure can be judged without fetching the job's report;
-`failure_chars` shortens the messages on read for a caller that only wants
-to skim. A cut message is marked `truncated` and ends by naming the
-front end's command that shows the rest. A
-`unit.errored` event carries the reason the outcome is an error.
+A `unit.failed` event carries the failing steps and their messages, so a
+failure can be judged without fetching the job's report. A message the
+record holds only an excerpt of is marked `truncated` and ends by naming
+the front end's command that shows the rest. Events are brief by default:
+`campaign.created` carries how many values each scope filter names
+(`scope_size`) and failures carry no traceback; `full` gives the scope and
+the tracebacks. A `unit.errored` event carries the reason the outcome is an
+error.
 
 Events are not stored. Each read derives them from the campaign's records,
 one pass over the log: a record announces what it says (`job.started`,

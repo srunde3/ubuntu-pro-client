@@ -28,11 +28,11 @@ from pro_e2e.campaign.domain.bundle import (
     BundleEntry,
     job_ids,
 )
-from pro_e2e.campaign.domain.classify import KILLED, MAX_RECORD_MESSAGE_CHARS
+from pro_e2e.campaign.domain.classify import KILLED
 from pro_e2e.campaign.domain.events import (
     event_matches,
     expand_event_kinds,
-    shown_failures,
+    shown_event_data,
 )
 from pro_e2e.campaign.domain.feed import derive_feed
 from pro_e2e.campaign.domain.records import (
@@ -68,6 +68,7 @@ from pro_e2e.campaign.domain.signals import (
 from pro_e2e.campaign.domain.state import (
     GROUPINGS,
     GroupBy,
+    finished_by_job,
     in_flight,
     intent,
     problems,
@@ -83,11 +84,12 @@ from pro_e2e.campaign.messages import (
     MAX_UNITS_LIMIT,
     AwaitEventsResponse,
     CampaignControlResponse,
+    CampaignListing,
     CampaignStatusResponse,
     CampaignSummary,
-    CreateCampaignResponse,
     EventView,
     ExportCampaignResponse,
+    FullCampaignStatusResponse,
     ListCampaignsResponse,
     RetryUnitsResponse,
     UnitHistoryResponse,
@@ -107,11 +109,13 @@ from pro_e2e.campaign.views.export import (
     render_units_csv,
 )
 from pro_e2e.campaign.views.responses import (
-    campaign_header,
     campaign_listing,
+    campaign_repo,
+    campaign_scope,
     campaign_summary,
     header_of,
     in_flight_view,
+    problem_view,
     scenario_problems,
     unit_history_view,
     unit_view,
@@ -183,7 +187,7 @@ class CampaignService:
         scenarios: Sequence[str] = (),
         install_from: str = DEFAULT_INSTALL_FROM,
         max_jobs: Mapping[Pool, int] | None = None,
-    ) -> CreateCampaignResponse:
+    ) -> CampaignListing:
         """Plan a campaign and store it. Starts nothing.
 
         Every campaign records the install source its jobs run with and how
@@ -218,11 +222,7 @@ class CampaignService:
         with self._lock():
             self._store.create(campaign_id, header, plans)
 
-        records: list[Record] = [header, *plans]
-        return CreateCampaignResponse(
-            campaign=campaign_header(campaign_id, records),
-            summary=campaign_summary(campaign_id, records),
-        )
+        return campaign_listing(campaign_id, [header, *plans])
 
     # -- commands ---------------------------------------------------------
 
@@ -498,16 +498,19 @@ class CampaignService:
         *,
         campaign_id: str,
         filters: Filters = Filters(),
-        group_by: str = GroupBy.UNIT,
+        group_by: str = GroupBy.SCENARIO,
         problems_limit: int = DEFAULT_PROBLEMS_LIMIT,
+        full: bool = False,
     ) -> CampaignStatusResponse:
-        """Report counts, the units in flight, and the units needing action.
+        """Report the campaign's listing, the latest event's number, the
+        units in flight, and the units needing action.
 
         ``filters`` narrows which units are counted and listed, so a caller
         can ask about one release without reading the whole campaign.
-        ``group_by`` chooses how the problems read: one unit per row, or one
-        scenario per row with its units bucketed by state. Individual units
-        are :meth:`list_units`' job.
+        ``group_by`` chooses how the problems read: one scenario per row
+        with its units bucketed by state, or one unit per row. ``full``
+        adds the scope and the checkout, and what decided each problem
+        unit. Individual units are :meth:`list_units`' job.
         """
         if group_by not in GROUPINGS:
             raise CampaignError(
@@ -522,24 +525,41 @@ class CampaignService:
 
         problem_units = problems(statuses)
         problems_cap, _ = self._cap(problems_limit)
+        decided_by = finished_by_job(records) if full else None
+        if group_by == GroupBy.UNIT:
+            shown = len(problem_units)
+            unit_rows = [
+                problem_view(status, decided_by, self._errors_command)
+                for status in problem_units[:problems_cap]
+            ]
+            scenario_rows = None
+        else:
+            grouped = scenario_problems(
+                problem_units, decided_by, self._errors_command
+            )
+            shown = len(grouped)
+            unit_rows = None
+            scenario_rows = grouped[:problems_cap]
 
-        return CampaignStatusResponse(
-            campaign=campaign_header(campaign_id, records),
-            summary=campaign_summary(campaign_id, records, statuses),
+        status = dict(
+            **campaign_listing(campaign_id, records, statuses).model_dump(),
+            latest_seq=len(derive_feed(campaign_id, records)),
             in_flight_by_pool=in_flight_view(records),
-            in_flight=[unit_view(status) for status in in_flight(statuses)],
-            problems=(
-                [unit_view(status) for status in problem_units[:problems_cap]]
-                if group_by == GroupBy.UNIT
-                else None
-            ),
-            problem_scenarios=(
-                scenario_problems(problem_units)[:problems_cap]
-                if group_by == GroupBy.SCENARIO
-                else None
-            ),
+            in_flight_units=[
+                unit_view(status) for status in in_flight(statuses)
+            ],
+            problems=unit_rows,
+            problem_scenarios=scenario_rows,
             problems_total=len(problem_units),
+            truncated=shown > problems_cap,
         )
+        if full:
+            return FullCampaignStatusResponse(
+                **status,
+                scope=campaign_scope(records),
+                repo=campaign_repo(records),
+            )
+        return CampaignStatusResponse(**status)
 
     def list_units(
         self,
@@ -581,23 +601,21 @@ class CampaignService:
         kinds: Sequence[str] = (),
         limit: int = DEFAULT_EVENTS_LIMIT,
         timeout: float = 0.0,
-        failure_chars: int = MAX_RECORD_MESSAGE_CHARS,
+        full: bool = False,
     ) -> AwaitEventsResponse:
         """Return events after ``since_seq``, waiting up to ``timeout``.
 
         ``kinds`` subscribes by exact kind or by family (``unit.*``); empty
         means everything. A timeout returns an empty batch rather than an
         error, and the campaign summary comes back either way, so a quiet
-        stretch still tells the caller where things stand. ``failure_chars``
-        shortens the messages a ``unit.failed`` event carries. A cut message
-        is marked ``truncated`` and ends by naming the command that shows
-        the rest.
+        stretch still tells the caller where things stand. Brief events
+        carry the scope's size instead of the scope and no tracebacks;
+        ``full`` adds them. A cut message ends by naming the command that
+        shows the rest.
 
         The events are derived from the campaign's records on every read,
         so ``seq`` numbers the same events the same way across restarts.
         """
-        if failure_chars < 0:
-            raise CampaignError("failure_chars must not be negative")
         patterns = expand_event_kinds(kinds)
         capped, _ = self._cap_events(limit)
 
@@ -623,8 +641,8 @@ class CampaignService:
                     seq=event.seq,
                     kind=event.kind,
                     at=event.at,
-                    data=shown_failures(
-                        event.data, failure_chars, self._errors_command
+                    data=shown_event_data(
+                        event.kind, event.data, full, self._errors_command
                     ),
                 )
                 for event in events

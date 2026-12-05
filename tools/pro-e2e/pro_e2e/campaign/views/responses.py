@@ -6,13 +6,16 @@ outward shape.
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from pro_e2e.campaign.domain.records import (
     CampaignRecord,
+    FinishedRecord,
     Record,
     UnitHistory,
     max_jobs_as_dict,
+    scope_size,
+    shown_message,
 )
 from pro_e2e.campaign.domain.state import (
     campaign_state,
@@ -26,10 +29,12 @@ from pro_e2e.campaign.domain.state import (
 )
 from pro_e2e.campaign.messages import (
     AttemptView,
-    CampaignHeader,
     CampaignListing,
     CampaignScope,
     CampaignSummary,
+    Decided,
+    DecidedProblemUnit,
+    DecidedUnitView,
     ProblemUnit,
     RepoState,
     ScenarioProblems,
@@ -68,18 +73,51 @@ def unit_history_view(status: UnitHistory) -> UnitHistoryView:
     )
 
 
-def campaign_header(
-    campaign_id: str, records: Sequence[Record]
-) -> CampaignHeader:
+def campaign_scope(records: Sequence[Record]) -> CampaignScope:
     header = header_of(records) or CampaignRecord()
-    return CampaignHeader(
-        campaign_id=campaign_id,
-        created_at=header.at,
-        install_from=header.install_from,
-        max_jobs=max_jobs_as_dict(header.max_jobs),
-        total_units=len(reduce_units(records)),
-        repo=RepoState(**header.repo.as_dict()),
-        scope=CampaignScope(**header.scope.as_dict()),
+    return CampaignScope(**header.scope.as_dict())
+
+
+def campaign_repo(records: Sequence[Record]) -> RepoState:
+    header = header_of(records) or CampaignRecord()
+    return RepoState(**header.repo.as_dict())
+
+
+def decided(record: FinishedRecord | None, errors_command: str) -> Decided:
+    """What decided a problem unit: its job's first failing step, or the
+    reason the job gave, or a skipped instance's reason."""
+    if record is None:
+        return Decided()
+    if record.failures:
+        failure = record.failures[0]
+        return Decided(
+            step=failure.step,
+            message=shown_message(
+                failure.message,
+                failure.truncated,
+                record.job_id,
+                errors_command,
+            ),
+            truncated=failure.truncated,
+        )
+    reasons = [i.reason for i in record.instances if i.reason]
+    return Decided(reason=record.reason or (reasons[0] if reasons else ""))
+
+
+def problem_view(
+    status: UnitHistory,
+    decided_by: Mapping[str, FinishedRecord] | None,
+    errors_command: str,
+) -> UnitView | DecidedUnitView:
+    """A problem unit, with what decided it when ``decided_by`` is given."""
+    view = unit_view(status)
+    if decided_by is None:
+        return view
+    return DecidedUnitView(
+        **view.model_dump(),
+        **decided(
+            decided_by.get(status.job_id or ""), errors_command
+        ).model_dump(),
     )
 
 
@@ -117,38 +155,48 @@ def in_flight_view(records: Sequence[Record]) -> dict[str, int]:
 
 
 def campaign_listing(
-    campaign_id: str, records: Sequence[Record]
+    campaign_id: str,
+    records: Sequence[Record],
+    counted: Sequence[UnitHistory] | None = None,
 ) -> CampaignListing:
+    """The campaign's listing; ``counted`` narrows the counts, as
+    :func:`campaign_summary`'s does."""
     header = header_of(records) or CampaignRecord()
-    scope = header.scope
     return CampaignListing(
-        **campaign_summary(campaign_id, records).model_dump(),
+        **campaign_summary(campaign_id, records, counted).model_dump(),
         created_at=header.at,
         install_from=header.install_from,
         max_jobs=max_jobs_as_dict(header.max_jobs),
         total_units=len(reduce_units(records)),
-        scope_size=ScopeSize(
-            features=len(scope.feature),
-            scenarios=len(scope.scenario),
-            releases=len(scope.release),
-            machine_types=len(scope.machine_type),
-        ),
+        scope_size=ScopeSize(**scope_size(header.scope.as_dict())),
     )
 
 
 def scenario_problems(
     statuses: Sequence[UnitHistory],
+    decided_by: Mapping[str, FinishedRecord] | None,
+    errors_command: str,
 ) -> list[ScenarioProblems]:
+    """Problem units grouped by scenario, each with what decided it when
+    ``decided_by`` is given."""
     rows = []
     for (feature, scenario), units in group_by_scenario(statuses):
         row = ScenarioProblems(feature=feature, scenario=scenario)
         for status in units:
+            unit = ProblemUnit(
+                release=status.unit.release,
+                machine_type=status.unit.machine_type,
+                job_id=status.job_id,
+                attempt_count=len(status.attempts),
+            )
             getattr(row, str(status.state)).append(
-                ProblemUnit(
-                    release=status.unit.release,
-                    machine_type=status.unit.machine_type,
-                    job_id=status.job_id,
-                    attempt_count=len(status.attempts),
+                unit
+                if decided_by is None
+                else DecidedProblemUnit(
+                    **unit.model_dump(),
+                    **decided(
+                        decided_by.get(status.job_id or ""), errors_command
+                    ).model_dump(),
                 )
             )
         rows.append(row)

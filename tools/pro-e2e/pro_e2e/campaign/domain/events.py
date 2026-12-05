@@ -10,7 +10,7 @@ from pro_e2e.campaign.domain.records import (
     CampaignState,
     Outcome,
     StringEnum,
-    cut_message,
+    scope_size,
     shown_message,
 )
 
@@ -179,33 +179,37 @@ def unit_event_kind(outcome: str) -> str:
     )
 
 
-def shown_failures(
-    data: dict[str, Any], chars: int, errors_command: str
+def shown_event_data(
+    kind: str, data: dict[str, Any], full: bool, errors_command: str
 ) -> dict[str, Any]:
-    """A copy of an event body with each failure's message cut to ``chars``,
-    and every cut message ending by naming ``errors_command``, which shows
-    the rest."""
-    failures = data.get("failures")
-    if not isinstance(failures, list):
-        return dict(data)
-    job_id = str(data.get("job_id", ""))
-    return {
-        **data,
-        "failures": [
-            _shown(failure, chars, job_id, errors_command)
+    """An event body as a reader sees it.
+
+    Brief, ``campaign.created`` gives the scope's size, not the scope, and
+    each failure has no traceback. Either way a cut message ends by naming
+    ``errors_command``, which shows the rest.
+    """
+    shown = dict(data)
+    if kind == EventKind.CAMPAIGN_CREATED and not full:
+        shown["scope_size"] = scope_size(shown.pop("scope"))
+    failures = shown.get("failures")
+    if isinstance(failures, list):
+        job_id = str(shown.get("job_id", ""))
+        shown["failures"] = [
+            _shown(failure, full, job_id, errors_command)
             for failure in failures
-        ],
-    }
+        ]
+    return shown
 
 
-def _shown(failure: Any, chars: int, job_id: str, errors_command: str) -> Any:
-    if not isinstance(failure, dict) or "message" not in failure:
-        return failure
-    message, truncated = cut_message(
-        str(failure["message"]), bool(failure["truncated"]), chars
-    )
-    return {
+def _shown(
+    failure: dict[str, Any], full: bool, job_id: str, errors_command: str
+) -> dict[str, Any]:
+    shown = {
         **failure,
-        "message": shown_message(message, truncated, job_id, errors_command),
-        "truncated": truncated,
+        "message": shown_message(
+            failure["message"], failure["truncated"], job_id, errors_command
+        ),
     }
+    if not full:
+        shown.pop("traceback")
+    return shown

@@ -121,8 +121,8 @@ def planned(run):
 
 class TestInit:
     def test_campaign_covers_every_discovered_unit(self, planned, run):
-        assert planned["summary"]["counts"]["unattempted"] == 3
-        assert planned["campaign"]["total_units"] == 3
+        assert planned["counts"]["unattempted"] == 3
+        assert planned["total_units"] == 3
         history = run(["campaign", "history"])
         assert [unit_of(unit) for unit in history["units"]] == [
             UNIT_A_JAMMY,
@@ -133,7 +133,7 @@ class TestInit:
     def test_filters_define_the_campaign(self, run):
         result = run(["campaign", "create", "--machine-type", "lxd-vm"])
 
-        assert result["summary"]["counts"]["unattempted"] == 1
+        assert result["counts"]["unattempted"] == 1
         history = run(["campaign", "history"])
         assert [unit_of(unit) for unit in history["units"]] == [UNIT_A_NOBLE]
 
@@ -144,7 +144,7 @@ class TestInit:
 
         result = run(["campaign", "create", "--max-lxd-jobs", "4"])
 
-        assert result["campaign"]["max_jobs"] == {"lxd": 4}
+        assert result["max_jobs"] == {"lxd": 4}
 
     def test_max_jobs_for_a_pool_out_of_scope_are_rejected(self, run):
         error = run(["campaign", "create", "--max-wsl-jobs", "1"], expect=2)
@@ -164,17 +164,18 @@ class TestInit:
     def test_full_campaign_needs_no_filters(self, run):
         result = run(["campaign", "create"])
 
-        assert result["summary"]["counts"]["unattempted"] == 3
-        assert result["campaign"]["scope"] == {
-            "feature": [],
-            "scenario": [],
-            "release": [],
-            "machine_type": [],
+        assert result["counts"]["unattempted"] == 3
+        assert result["scope_size"] == {
+            "features": 0,
+            "scenarios": 0,
+            "releases": 0,
+            "machine_types": 0,
         }
 
     def test_campaign_header_records_how_it_was_built(self, run, repo):
-        result = run(["campaign", "create", "--release", "jammy"])
-        campaign = result["campaign"]
+        run(["campaign", "create", "--release", "jammy"])
+
+        campaign = run(["campaign", "status", "--full"])
 
         assert campaign["campaign_id"] == "records"
         assert campaign["scope"]["release"] == ["jammy"]
@@ -316,8 +317,8 @@ class TestAddressing:
 
         expected = repo / ".pro-e2e" / "campaigns" / "1234567"
         assert (expected / "campaign.json").is_file()
-        assert created["campaign"]["campaign_id"] == "1234567"
-        assert status["campaign"]["campaign_id"] == "1234567"
+        assert created["campaign_id"] == "1234567"
+        assert status["campaign_id"] == "1234567"
 
     def test_repo_root_falls_back_to_the_environment(
         self, run, repo, monkeypatch
@@ -357,7 +358,7 @@ class TestAddressing:
     def test_a_directory_names_its_own_id(self, planned, run, campaign_file):
         result = run(["campaign", "status"])
 
-        assert result["campaign"]["campaign_id"] == campaign_file.name
+        assert result["campaign_id"] == campaign_file.name
 
     def test_missing_repo_root_is_a_clear_error(self, monkeypatch, capsys):
         monkeypatch.delenv("UBUNTU_PRO_CLIENT_REPO", raising=False)
@@ -374,19 +375,19 @@ class TestAddressing:
 
         assert record["campaign"]["type"] == "campaign"
 
-    def test_status_reports_the_campaign(self, planned, run):
-        result = run(["campaign", "status"])
+    def test_full_status_reports_the_campaign_s_scope(self, planned, run):
+        result = run(["campaign", "status", "--full"])
 
-        assert result["campaign"]["scope"]["release"] == []
+        assert result["scope"]["release"] == []
 
 
 class TestQueries:
     def test_status_filters_narrow_units_and_counts(self, planned, run):
         result = run(["campaign", "status", "--machine-type", "lxd-vm"])
 
-        assert result["summary"]["counts"]["unattempted"] == 1
-        assert result["in_flight"] == []
-        assert result["problems"] == []
+        assert result["counts"]["unattempted"] == 1
+        assert result["in_flight_units"] == []
+        assert result["problem_scenarios"] == []
 
     def test_a_release_outside_the_campaign_is_refused(self, run):
         run(["campaign", "create", "--release", "jammy"])
@@ -405,11 +406,11 @@ class TestQueries:
             ],
         )
 
-        result = run(["campaign", "status"])
+        result = run(["campaign", "status", "--group-by", "unit"])
 
-        assert result["summary"]["counts"]["failed"] == 1
-        assert result["summary"]["counts"]["skipped"] == 1
-        assert result["in_flight"] == []
+        assert result["counts"]["failed"] == 1
+        assert result["counts"]["skipped"] == 1
+        assert result["in_flight_units"] == []
         assert {u["job_id"] for u in result["problems"]} == {"job-1", "job-2"}
         assert {u["state"] for u in result["problems"]} == {
             "failed",
@@ -427,7 +428,7 @@ class TestQueries:
             ],
         )
 
-        result = run(["campaign", "status", "--group-by", "scenario"])
+        result = run(["campaign", "status"])
 
         assert result["problems"] is None
         (row,) = result["problem_scenarios"]

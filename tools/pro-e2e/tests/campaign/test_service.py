@@ -15,6 +15,8 @@ from pro_e2e.campaign.domain.records import (
     Unit,
 )
 from pro_e2e.campaign.domain.redaction import SecretMarker
+from pro_e2e.campaign.domain.state import GROUPINGS
+from pro_e2e.campaign.messages import Decided
 from pro_e2e.campaign.service import CampaignService
 from pro_e2e.jobs.domain.pools import Pool
 from tests.conftest import FakeBundleWriter, FakeFeatureReader, FakeJobFiles
@@ -88,10 +90,10 @@ class TestCreateCampaign:
     def test_it_plans_every_matching_unit(self, service):
         result = create(service)
 
-        assert result.campaign.total_units == 3
-        assert result.summary.counts.unattempted == 3
-        assert result.summary.counts.passed == 0
-        assert result.summary.state == "created"
+        assert result.total_units == 3
+        assert result.counts.unattempted == 3
+        assert result.counts.passed == 0
+        assert result.state == "created"
 
     def test_it_records_how_the_campaign_was_built(self, service):
         result = create(
@@ -101,17 +103,16 @@ class TestCreateCampaign:
             releases=["jammy"],
         )
 
-        assert result.campaign.campaign_id == "1234567"
-        assert result.campaign.created_at == AT
-        assert result.campaign.install_from == "proposed"
-        assert result.campaign.max_jobs == {"lxd": 8}
-        assert result.campaign.repo.commit == "abc123"
-        assert result.campaign.scope.release == ["jammy"]
+        assert result.campaign_id == "1234567"
+        assert result.created_at == AT
+        assert result.install_from == "proposed"
+        assert result.max_jobs == {"lxd": 8}
+        assert result.scope_size.releases == 1
 
     def test_filters_narrow_the_plan(self, service):
         result = create(service, releases=["jammy"])
 
-        assert result.campaign.total_units == 2
+        assert result.total_units == 2
 
     def test_it_passes_every_filter_through(self, service, features):
         create(
@@ -169,17 +170,17 @@ class TestCreateCampaign:
     def test_the_server_limit_itself_is_allowed(self, service):
         result = create(service, max_jobs={Pool.LXD: 8})
 
-        assert result.campaign.max_jobs == {"lxd": 8}
+        assert result.max_jobs == {"lxd": 8}
 
     def test_a_pool_left_out_gets_one_lane(self, service):
-        assert create(service).campaign.max_jobs == {"lxd": 1}
+        assert create(service).max_jobs == {"lxd": 1}
 
     def test_lanes_are_kept_for_each_pool_in_scope(self, tmp_path):
         service = _service_over(tmp_path, MIXED_UNITS)
 
         result = create(service, max_jobs={Pool.LXD: 6, Pool.CLOUD: 2})
 
-        assert result.campaign.max_jobs == {"lxd": 6, "cloud": 2, "wsl": 1}
+        assert result.max_jobs == {"lxd": 6, "cloud": 2, "wsl": 1}
 
     def test_zero_lanes_is_rejected(self, service):
         with pytest.raises(CampaignError, match="lxd max jobs must be"):
@@ -208,7 +209,7 @@ class TestCreateCampaign:
 
         result = create(service, max_jobs={Pool.LXD: 64})
 
-        assert result.campaign.max_jobs == {"lxd": 64}
+        assert result.max_jobs == {"lxd": 64}
 
 
 class TestListUnits:
@@ -285,9 +286,9 @@ class TestCampaignStatus:
 
         status = service.campaign_status(campaign_id="1234567")
 
-        assert status.summary.counts.unattempted == 3
-        assert status.in_flight == []
-        assert status.problems == []
+        assert status.counts.unattempted == 3
+        assert status.in_flight_units == []
+        assert status.problem_scenarios == []
 
     def test_status_never_lists_individual_units(self, service):
         create(service)
@@ -316,15 +317,17 @@ class TestCampaignStatus:
             ],
         )
 
-        status = service.campaign_status(campaign_id="1234567")
+        status = service.campaign_status(
+            campaign_id="1234567", group_by="unit"
+        )
 
-        assert [u.job_id for u in status.in_flight] == ["job1"]
+        assert [u.job_id for u in status.in_flight_units] == ["job1"]
         assert [u.job_id for u in status.problems] == ["job2"]
-        assert status.summary.counts.in_flight == 1
-        assert status.summary.counts.failed == 1
-        assert status.summary.counts.unattempted == 1
-        assert status.summary.state == "running"
-        assert status.summary.progress == "open"
+        assert status.counts.in_flight == 1
+        assert status.counts.failed == 1
+        assert status.counts.unattempted == 1
+        assert status.state == "running"
+        assert status.progress == "open"
         assert status.problem_scenarios is None
 
     def test_it_counts_busy_lanes_in_each_pool(self, tmp_path, store):
@@ -347,7 +350,7 @@ class TestCampaignStatus:
 
         assert status.in_flight_by_pool == {"lxd": 0, "cloud": 0, "wsl": 1}
 
-    def test_problems_can_be_grouped_by_scenario(self, service, store):
+    def test_problems_are_grouped_by_scenario_by_default(self, service, store):
         create(service)
         ran(store)
         store.append(
@@ -365,9 +368,7 @@ class TestCampaignStatus:
             ],
         )
 
-        status = service.campaign_status(
-            campaign_id="1234567", group_by="scenario"
-        )
+        status = service.campaign_status(campaign_id="1234567")
 
         assert status.problems is None
         (row,) = status.problem_scenarios or []
@@ -400,17 +401,17 @@ class TestCampaignStatus:
         )
 
         status = service.campaign_status(
-            campaign_id="1234567", problems_limit=2
+            campaign_id="1234567", problems_limit=2, group_by="unit"
         )
         grouped = service.campaign_status(
-            campaign_id="1234567", problems_limit=1, group_by="scenario"
+            campaign_id="1234567", problems_limit=1
         )
 
-        assert len(status.problems or []) == 2
+        assert (len(status.problems or []), status.truncated) == (2, True)
         assert status.problems_total == 3
         # Grouped, the cap is on scenario rows; the total is still units.
         assert len(grouped.problem_scenarios or []) == 1
-        assert grouped.problems_total == 3
+        assert (grouped.problems_total, grouped.truncated) == (3, True)
 
     def test_an_unknown_grouping_is_rejected(self, service):
         create(service)
@@ -425,7 +426,7 @@ class TestCampaignStatus:
             campaign_id="1234567", filters=Filters(release=("noble",))
         )
 
-        assert status.summary.counts.unattempted == 1
+        assert status.counts.unattempted == 1
 
     @pytest.mark.parametrize(
         "query", ["campaign_status", "list_units", "unit_history"]
@@ -456,14 +457,82 @@ class TestCampaignStatus:
 
         assert [u.state for u in listed.units] == ["passed"]
 
-    def test_it_reports_the_stored_header(self, service):
+    def test_it_opens_with_the_campaign_s_listing(self, service):
         create(service, install_from="proposed", max_jobs={Pool.LXD: 4})
 
         status = service.campaign_status(campaign_id="1234567")
 
-        assert status.campaign.install_from == "proposed"
-        assert status.campaign.max_jobs == {"lxd": 4}
-        assert status.campaign.created_at == AT
+        listed = service.list_campaigns().campaigns[0]
+        assert listed.model_dump().items() <= status.model_dump().items()
+
+    def test_it_names_the_latest_event(self, service):
+        create(service)
+
+        status = service.campaign_status(campaign_id="1234567")
+
+        latest = service.await_events(campaign_id="1234567", kinds=["*"])
+        assert status.latest_seq == latest.latest_seq == 1
+
+    def test_full_status_adds_the_scope_and_the_checkout(self, service):
+        create(service, releases=["jammy"])
+
+        status = service.campaign_status(campaign_id="1234567", full=True)
+
+        assert (status.scope.release, status.repo.commit) == (
+            ["jammy"],
+            "abc123",
+        )
+
+    def test_brief_status_has_no_scope_or_checkout(self, service):
+        create(service)
+
+        status = service.campaign_status(campaign_id="1234567").model_dump()
+
+        assert {"scope", "repo"}.isdisjoint(status)
+
+    @pytest.mark.parametrize("group_by", GROUPINGS)
+    def test_full_status_says_what_decided_each_problem_unit(
+        self, service, store, group_by
+    ):
+        create(service)
+        ran(store)
+        store.append(
+            "1234567",
+            [
+                FinishedRecord(
+                    unit=UNITS[0],
+                    job_id="job1",
+                    outcome="failed",
+                    at=AT,
+                    failures=(
+                        failure("Then it works", CUT_MESSAGE, truncated=True),
+                    ),
+                ),
+                FinishedRecord(
+                    unit=UNITS[1],
+                    job_id="job2",
+                    outcome="error",
+                    at=AT,
+                    reason="the command exited 2",
+                ),
+            ],
+        )
+
+        status = service.campaign_status(
+            campaign_id="1234567", group_by=group_by, full=True
+        )
+
+        assert decided_by_job(status) == {
+            "job1": Decided(
+                step="Then it works",
+                message=CUT_MESSAGE
+                + "… [truncated: {} job1 shows the rest]".format(
+                    ERRORS_COMMAND
+                ),
+                truncated=True,
+            ),
+            "job2": Decided(reason="the command exited 2"),
+        }
 
 
 class TestUnitHistory:
@@ -512,13 +581,49 @@ class TestUnitHistory:
 # How this test's reader sees a job's errors.
 ERRORS_COMMAND = "show-errors"
 
-# Any lengths: a message, and a shorter cut of it.
-WHOLE = 50
-SHORT = 5
+# A record's excerpt of a message too long to keep whole.
+CUT_MESSAGE = "Expected: <0>"
+
+
+def failure(step, message, truncated=False, traceback=""):
+    return Failure(
+        instance="features/a.feature:9",
+        step=step,
+        status="failed",
+        message=message,
+        truncated=truncated,
+        traceback=traceback,
+    )
+
+
+def decided_by_job(status):
+    """Each problem unit's job, and what decided it, however grouped."""
+    if status.problems is not None:
+        units = status.problems
+    else:
+        units = [
+            unit
+            for row in status.problem_scenarios
+            for unit in (*row.failed, *row.skipped, *row.error)
+        ]
+    return {
+        unit.job_id: Decided(
+            step=unit.step,
+            message=unit.message,
+            truncated=unit.truncated,
+            reason=unit.reason,
+        )
+        for unit in units
+    }
+
+
+# A failure's frames, as a job's result holds them.
+FRAMES = 'Traceback (most recent call last):\n  File "steps.py", line 7'
 
 
 class TestAwaitEvents:
-    def test_failure_messages_can_be_shortened_on_read(self, service, store):
+    @staticmethod
+    def failed(service, store, *failures):
         create(service)
         ran(store)
         store.append(
@@ -532,35 +637,73 @@ class TestAwaitEvents:
                     job_id="job1",
                     outcome="failed",
                     at=AT,
-                    failures=(
-                        Failure(
-                            instance="features/a.feature:9",
-                            step="s",
-                            status="failed",
-                            message="x" * WHOLE,
-                            truncated=False,
-                            traceback="",
-                        ),
-                    ),
+                    failures=failures,
                 ),
             ],
         )
 
-        short = service.await_events(
-            campaign_id="1234567", kinds=["unit.failed"], failure_chars=SHORT
+    @pytest.mark.parametrize(
+        "full, expected",
+        [
+            pytest.param(
+                False,
+                {
+                    "instance": "features/a.feature:9",
+                    "step": "Then it works",
+                    "status": "failed",
+                    "message": "it did not",
+                    "truncated": False,
+                },
+                id="brief",
+            ),
+            pytest.param(
+                True,
+                {
+                    "instance": "features/a.feature:9",
+                    "step": "Then it works",
+                    "status": "failed",
+                    "message": "it did not",
+                    "truncated": False,
+                    "traceback": FRAMES,
+                },
+                id="full",
+            ),
+        ],
+    )
+    def test_a_failure_s_traceback_comes_only_in_full(
+        self, service, store, full, expected
+    ):
+        self.failed(
+            service,
+            store,
+            failure("Then it works", "it did not", traceback=FRAMES),
         )
-        whole = service.await_events(
+
+        result = service.await_events(
+            campaign_id="1234567", kinds=["unit.failed"], full=full
+        )
+
+        assert result.events[0].data["failures"] == [expected]
+
+    def test_a_cut_message_names_the_command_that_shows_the_rest(
+        self, service, store
+    ):
+        self.failed(
+            service,
+            store,
+            failure("Then it works", CUT_MESSAGE, truncated=True),
+        )
+
+        result = service.await_events(
             campaign_id="1234567", kinds=["unit.failed"]
         )
 
-        (cut,) = short.events[0].data["failures"]
-        (kept,) = whole.events[0].data["failures"]
-        assert (cut["message"], cut["truncated"]) == (
-            "x" * SHORT
+        (shown,) = result.events[0].data["failures"]
+        assert (shown["message"], shown["truncated"]) == (
+            CUT_MESSAGE
             + "… [truncated: {} job1 shows the rest]".format(ERRORS_COMMAND),
             True,
         )
-        assert (kept["message"], kept["truncated"]) == ("x" * WHOLE, False)
 
     def test_creating_a_campaign_announces_it(self, service):
         create(service, install_from="proposed", max_jobs={Pool.LXD: 4})
@@ -571,6 +714,48 @@ class TestAwaitEvents:
         assert result.events[0].data["total_units"] == 3
         assert result.events[0].data["install_from"] == "proposed"
         assert result.events[0].data["max_jobs"] == {"lxd": 4}
+
+    @pytest.mark.parametrize(
+        "full, shown, left_out",
+        [
+            pytest.param(
+                False,
+                {
+                    "scope_size": {
+                        "features": 0,
+                        "scenarios": 0,
+                        "releases": 1,
+                        "machine_types": 0,
+                    }
+                },
+                "scope",
+                id="brief",
+            ),
+            pytest.param(
+                True,
+                {
+                    "scope": {
+                        "feature": [],
+                        "scenario": [],
+                        "release": ["jammy"],
+                        "machine_type": [],
+                    }
+                },
+                "scope_size",
+                id="full",
+            ),
+        ],
+    )
+    def test_the_creation_carries_the_scope_s_size_or_in_full_the_scope(
+        self, service, full, shown, left_out
+    ):
+        create(service, releases=["jammy"])
+
+        result = service.await_events(campaign_id="1234567", full=full)
+
+        data = result.events[0].data
+        assert {key: data[key] for key in shown} == shown
+        assert left_out not in data
 
     def test_the_cursor_advances_past_what_was_read(self, service):
         create(service)

@@ -251,6 +251,16 @@ def count_states(statuses: Iterable[UnitHistory]) -> dict[str, int]:
     return counts
 
 
+def finished_by_job(records: Iterable[Record]) -> dict[str, FinishedRecord]:
+    """Each finished record by the job it closed. A unit's ``job_id`` is
+    its deciding job, so this names what decided it."""
+    return {
+        record.job_id: record
+        for record in records
+        if isinstance(record, FinishedRecord)
+    }
+
+
 def problems(statuses: Iterable[UnitHistory]) -> list[UnitHistory]:
     return [s for s in statuses if s.state in PROBLEM_OUTCOMES]
 

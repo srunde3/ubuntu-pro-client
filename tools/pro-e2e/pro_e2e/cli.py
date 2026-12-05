@@ -319,6 +319,7 @@ def _command_status(args: argparse.Namespace) -> BaseModel:
         filters=_filters(args),
         group_by=args.group_by,
         problems_limit=args.problems_limit,
+        full=args.full,
     )
 
 
@@ -412,6 +413,7 @@ def _read_events(
         since_seq=since_seq,
         kinds=args.kinds or (),
         limit=args.limit,
+        full=args.full,
     )
 
 
@@ -779,14 +781,15 @@ def _add_campaign_commands(subparsers: Any) -> None:
     )
     status.add_argument(
         "--group-by",
-        default=GroupBy.UNIT.value,
+        default=GroupBy.SCENARIO.value,
         choices=GROUPINGS,
         dest="group_by",
         help=(
-            "list problems one unit per row, or one scenario per row with "
-            "its units by state (default: unit)"
+            "list problems one scenario per row with its units by state, "
+            "or one unit per row (default: scenario)"
         ),
     )
+    _add_full(status)
 
     units = _add_command(
         campaigns, "units", "list every unit with its state", _command_units
@@ -858,6 +861,7 @@ def _add_campaign_commands(subparsers: Any) -> None:
         default=5.0,
         help="seconds between polls with --follow (default: 5)",
     )
+    _add_full(events)
     events.set_defaults(handler=_command_events)
 
 

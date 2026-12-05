@@ -109,7 +109,7 @@ def test_a_campaign_runs_its_jobs_side_by_side(monkeypatch, tmp_path):
         scenarios=[SCENARIO],
         max_jobs={Pool.LXD: LANES},
     )
-    assert created.campaign.total_units == len(RELEASES)
+    assert created.total_units == len(RELEASES)
 
     campaigns.run(campaign_id=CAMPAIGN_ID)
     _wait_for(

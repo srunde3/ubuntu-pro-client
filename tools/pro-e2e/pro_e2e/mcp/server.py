@@ -25,7 +25,6 @@ from pro_e2e.campaign.adapters import (
     TarBundleWriter,
     system_now,
 )
-from pro_e2e.campaign.domain.classify import MAX_RECORD_MESSAGE_CHARS
 from pro_e2e.campaign.domain.records import Filters
 from pro_e2e.campaign.domain.schedule import ControlAction
 from pro_e2e.campaign.domain.state import GroupBy
@@ -35,8 +34,8 @@ from pro_e2e.campaign.messages import (
     DEFAULT_PROBLEMS_LIMIT,
     AwaitEventsResponse,
     CampaignControlResponse,
+    CampaignListing,
     CampaignStatusResponse,
-    CreateCampaignResponse,
     ExportCampaignResponse,
     ListCampaignsResponse,
     RetryUnitsResponse,
@@ -711,7 +710,7 @@ def create_campaign(
     install_from: InstallFromArg = InstallFrom.LOCAL,
     max_jobs: CampaignMaxJobs = CampaignMaxJobs(),
     repo_root: RepoRoot = "",
-) -> CreateCampaignResponse:
+) -> CampaignListing:
     return campaign_service().create_campaign(
         campaign_id=campaign_id,
         repo_root=_workspace.resolve_repo_root(repo_root or None),
@@ -737,15 +736,17 @@ def list_campaigns() -> ListCampaignsResponse:
 
 @tool(
     description=(
-        "Report one campaign's current state: counts by unit state, jobs "
-        "in flight in each pool, the units in flight, and the units needing "
-        "action (failed, skipped or error) -- one unit per row, or with "
-        "group_by='scenario' one "
-        "scenario per row with its units bucketed by state, which is how "
-        "to see a scenario failing on every release at a glance. The "
-        "release, machine_type, feature, scenario and state filters narrow "
-        "which units are counted and listed; unit_history lists individual "
-        "units."
+        "Report one campaign's current state: its listing (state, counts "
+        "by unit state, max jobs), latest_seq to follow its events from "
+        "now, jobs in flight in each pool, the units in flight, and the "
+        "units needing action (failed, skipped or error) -- one scenario "
+        "per row with its units bucketed by state, which is how to see a "
+        "scenario failing on every release at a glance, or with "
+        "group_by='unit' one unit per row. full adds the scope and the "
+        "checkout, and for each problem unit the failing step and message "
+        "that decided it, or the reason. The release, machine_type, "
+        "feature, scenario and state filters narrow which units are "
+        "counted and listed; unit_history lists individual units."
     )
 )
 def campaign_status(
@@ -772,13 +773,13 @@ def campaign_status(
     group_by: Annotated[
         GroupBy,
         Field(
-            default=GroupBy.UNIT,
+            default=GroupBy.SCENARIO,
             description=(
-                "How problems are listed: 'unit' (one per row) or "
-                "'scenario' (one scenario per row, units by state)."
+                "How problems are listed: 'scenario' (one scenario per "
+                "row, units by state) or 'unit' (one per row)."
             ),
         ),
-    ] = GroupBy.UNIT,
+    ] = GroupBy.SCENARIO,
     problems_limit: Annotated[
         int,
         Field(
@@ -788,6 +789,7 @@ def campaign_status(
             ),
         ),
     ] = DEFAULT_PROBLEMS_LIMIT,
+    full: FullArg = False,
 ) -> CampaignStatusResponse:
     return campaign_service().campaign_status(
         campaign_id=campaign_id,
@@ -800,6 +802,7 @@ def campaign_status(
         ),
         group_by=group_by.value,
         problems_limit=problems_limit,
+        full=full,
     )
 
 
@@ -909,9 +912,11 @@ def control_campaign(
         "the stream without gaps or repeats. kinds defaults to the "
         "actionable preset; pass ['*'] for everything, or exact kinds and "
         "families (campaign.*, job.*, unit.*, anomaly.*). A unit.failed "
-        "event carries the failing steps, so a failure can be judged "
-        "without fetching the job's report. A unit.skipped usually means "
-        "the checkout's config lacks an option in the scenario's "
+        "event carries each failing step's message, so a failure can be "
+        "judged without fetching the job's report; full adds each "
+        "failure's traceback, and campaign.created's scope. A "
+        "unit.skipped usually means the checkout's config lacks an option "
+        "in the scenario's "
         "requires_config (describe_feature), which only the user sets. A "
         "unit.errored whose reason says the campaign could not read the "
         "job's status is a fault in this tool: report it, do not retry it."
@@ -959,16 +964,7 @@ def await_campaign_events(
             description="Most events to return in one batch.",
         ),
     ] = DEFAULT_EVENTS_LIMIT,
-    failure_chars: Annotated[
-        int,
-        Field(
-            default=MAX_RECORD_MESSAGE_CHARS,
-            description=(
-                "Cut each failure's message to this many characters; "
-                "a cut message is marked truncated."
-            ),
-        ),
-    ] = MAX_RECORD_MESSAGE_CHARS,
+    full: FullArg = False,
 ) -> AwaitEventsResponse:
     _refuse_a_long_wait("timeout_seconds", timeout_seconds)
     return campaign_service().await_events(
@@ -977,7 +973,7 @@ def await_campaign_events(
         kinds=kinds,
         limit=limit,
         timeout=float(max(timeout_seconds, 0)),
-        failure_chars=failure_chars,
+        full=full,
     )
 
 

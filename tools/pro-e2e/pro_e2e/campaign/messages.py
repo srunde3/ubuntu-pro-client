@@ -34,6 +34,26 @@ class ProblemUnit(BaseModel):
     attempt_count: int = 0
 
 
+class Decided(BaseModel):
+    """What decided a problem unit: its deciding job's first failing step
+    and that step's message, or, with no failing step, the reason the job
+    gave. A cut message is marked ``truncated`` and ends by naming the
+    command that shows the rest."""
+
+    step: str = ""
+    message: str = ""
+    truncated: bool = False
+    reason: str = ""
+
+
+class DecidedProblemUnit(ProblemUnit, Decided):
+    """A problem unit under its scenario, with what decided it."""
+
+
+class DecidedUnitView(UnitView, Decided):
+    """A problem unit, with what decided it."""
+
+
 class ScenarioProblems(BaseModel):
     """One scenario's problem units, bucketed by state.
 
@@ -43,9 +63,9 @@ class ScenarioProblems(BaseModel):
 
     feature: str = ""
     scenario: str = ""
-    failed: list[ProblemUnit] = []
-    skipped: list[ProblemUnit] = []
-    error: list[ProblemUnit] = []
+    failed: list[ProblemUnit | DecidedProblemUnit] = []
+    skipped: list[ProblemUnit | DecidedProblemUnit] = []
+    error: list[ProblemUnit | DecidedProblemUnit] = []
 
 
 class StateCounts(BaseModel):
@@ -81,25 +101,13 @@ class CampaignScope(BaseModel):
     machine_type: list[str] = []
 
 
-class CampaignHeader(BaseModel):
-    """How a campaign was built. Fixed at creation."""
-
-    campaign_id: str = ""
-    created_at: str = ""
-    install_from: str = ""
-    max_jobs: dict[str, int] = {}
-    total_units: int = 0
-    repo: RepoState = RepoState()
-    scope: CampaignScope = CampaignScope()
-
-
 class CampaignSummary(BaseModel):
     """Where a campaign stands now.
 
     ``state`` names the pair of ``intent`` (what the caller asked for) and
     ``progress`` (how much work is left). Every response that changes or
-    follows a campaign carries this and no more; the header is one
-    ``campaign_status`` away.
+    follows a campaign carries this and no more; the scope and checkout are
+    one full ``campaign_status`` away.
     """
 
     campaign_id: str = ""
@@ -129,36 +137,41 @@ class CampaignListing(CampaignSummary):
     scope_size: ScopeSize = ScopeSize()
 
 
-class CreateCampaignResponse(BaseModel):
-    """Result of creating a campaign. Nothing is running yet."""
-
-    campaign: CampaignHeader = CampaignHeader()
-    summary: CampaignSummary = CampaignSummary()
-
-
 class ListCampaignsResponse(BaseModel):
     """Every stored campaign, oldest id first."""
 
     campaigns: list[CampaignListing] = []
 
 
-class CampaignStatusResponse(BaseModel):
-    """Current state of one campaign.
+class CampaignStatusResponse(CampaignListing):
+    """Current state of one campaign: its listing, then what a caller acts
+    on.
 
-    ``in_flight`` and the problems are always present because they are what
-    a caller acts on: ``problems`` lists them one unit per row, or
+    ``latest_seq`` is the newest event's number, so a follower can start
+    from now. ``problems`` lists the problem units one per row, or
     ``problem_scenarios`` one scenario per row when grouped that way; the
     other is None. Either list is capped at ``problems_limit`` (units, or
-    scenario rows) and ``problems_total`` counts every problem unit.
+    scenario rows), ``truncated`` says some were left out, and
+    ``problems_total`` counts every problem unit. ``in_flight_units`` lists
+    the units ``in_flight`` counts. The counts follow the filters; the state
+    and ``in_flight`` are the whole campaign's.
     """
 
-    campaign: CampaignHeader = CampaignHeader()
-    summary: CampaignSummary = CampaignSummary()
+    latest_seq: int = 0
     in_flight_by_pool: dict[str, int] = {}
-    in_flight: list[UnitView] = []
-    problems: list[UnitView] | None = None
+    in_flight_units: list[UnitView] = []
+    problems: list[UnitView | DecidedUnitView] | None = None
     problem_scenarios: list[ScenarioProblems] | None = None
     problems_total: int = 0
+    truncated: bool = False
+
+
+class FullCampaignStatusResponse(CampaignStatusResponse):
+    """Campaign status with the scope it was created over and the checkout
+    it was built from; each problem unit says what decided it."""
+
+    scope: CampaignScope = CampaignScope()
+    repo: RepoState = RepoState()
 
 
 class UnitsResponse(BaseModel):

@@ -204,8 +204,9 @@ named with `--campaign DIR` alone.
 
 ## campaign status
 
-Report a campaign's header, state, jobs in flight in each pool, in-flight units,
-and problem units.
+Report a campaign's listing (as `campaign list` shows it), the newest event's
+number as `latest_seq`, jobs in flight in each pool, in-flight units, and
+problem units.
 
 Required arguments:
 
@@ -219,8 +220,11 @@ Optional arguments:
 * `--repo-root DIR`: The checkout whose state holds the campaign, for
   `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`.
 * `--problems N`: List at most `N` problem rows. Defaults to `2000`.
-* `--group-by unit|scenario`: List problems one unit per row, or one
-  scenario per row with its units by state. Defaults to `unit`.
+* `--group-by scenario|unit`: List problems one scenario per row with its
+  units by state, or one unit per row. Defaults to `scenario`.
+* `--full`: Add the campaign's scope and checkout, and for each problem unit
+  its deciding job's first failing step and message, or the reason the job
+  gave.
 * `--feature PATH`: Only this feature file. Repeatable.
 * `--scenario NAME`: Only this exact scenario name. Repeatable.
 * `--release NAME`: Only this release. Repeatable.
@@ -230,7 +234,7 @@ Optional arguments:
 Filters narrow which units are counted and listed.
 
 ```bash
-uv run pro-e2e campaign status --campaign-id 1234567 --group-by scenario
+uv run pro-e2e campaign status --campaign-id 1234567 --group-by unit
 uv run pro-e2e campaign status --campaign-id 1234567 --release jammy
 ```
 
@@ -325,6 +329,8 @@ Optional arguments:
   campaign is `paused` or `complete`. Each poll reconciles first, so
   following a campaign from a terminal keeps it moving when no server runs.
 * `--interval SECONDS`: Poll interval with `--follow`. Defaults to `5`.
+* `--full`: Give `campaign.created` the campaign's scope instead of its
+  `scope_size`, and each failure its traceback.
 
 Families: `campaign`, `job`, `unit`, `anomaly`. Presets: `actionable`
 (every non-passing outcome, `anomaly.*`, `job.overdue`, `campaign.*`) and

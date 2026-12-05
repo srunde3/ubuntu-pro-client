@@ -47,11 +47,11 @@ async def test_create_campaign_plans_units_without_starting_them(repo):
 
     payload = result_json(result)
 
-    assert payload["campaign"]["campaign_id"] == "1234567"
-    assert payload["campaign"]["total_units"] == 2
-    assert payload["summary"]["counts"]["unattempted"] == 2
-    assert payload["summary"]["counts"]["in_flight"] == 0
-    assert payload["summary"]["state"] == "created"
+    assert payload["campaign_id"] == "1234567"
+    assert payload["total_units"] == 2
+    assert payload["counts"]["unattempted"] == 2
+    assert payload["counts"]["in_flight"] == 0
+    assert payload["state"] == "created"
 
 
 @pytest.mark.asyncio
@@ -66,10 +66,10 @@ async def test_create_campaign_records_scope_and_install_source(repo):
             },
         )
 
-    campaign = result_json(result)["campaign"]
+    campaign = result_json(result)
 
     assert campaign["total_units"] == 1
-    assert campaign["scope"]["release"] == ["jammy"]
+    assert campaign["scope_size"]["releases"] == 1
     assert campaign["install_from"] == "proposed"
 
 
@@ -208,9 +208,10 @@ async def test_campaign_status_is_a_summary(repo):
 
     # Individual units are unit_history's job.
     assert "units" not in payload
-    assert payload["in_flight"] == []
-    assert payload["problems"] == []
-    assert payload["summary"]["counts"]["unattempted"] == 2
+    assert payload["in_flight_units"] == []
+    assert payload["problem_scenarios"] == []
+    assert payload["counts"]["unattempted"] == 2
+    assert payload["latest_seq"] == 1
 
 
 @pytest.mark.asyncio
@@ -224,8 +225,21 @@ async def test_campaign_status_filters_by_release(repo):
 
     payload = result_json(result)
 
-    assert payload["summary"]["counts"]["unattempted"] == 1
+    assert payload["counts"]["unattempted"] == 1
     assert "units" not in payload
+
+
+@pytest.mark.asyncio
+async def test_full_campaign_status_adds_the_scope(repo):
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool("create_campaign", {"campaign_id": "1234567"})
+        result = await client.call_tool(
+            "campaign_status", {"campaign_id": "1234567", "full": True}
+        )
+
+    payload = result_json(result)
+
+    assert payload["scope"]["release"] == []
 
 
 @pytest.mark.asyncio
@@ -390,8 +404,8 @@ async def test_running_a_campaign_queues_its_jobs_at_once(repo, jobs):
     payload = result_json(status)
 
     assert len(jobs.queued) == 1
-    assert payload["summary"]["counts"]["in_flight"] == 1
-    assert len(payload["in_flight"]) == 1
+    assert payload["counts"]["in_flight"] == 1
+    assert len(payload["in_flight_units"]) == 1
 
 
 @pytest.mark.asyncio
@@ -658,7 +672,7 @@ async def test_retry_units_requeues_a_failure(repo, jobs):
                 "campaign_status", {"campaign_id": "1234567"}
             )
         )
-        assert status["summary"]["counts"]["failed"] == 2
+        assert status["counts"]["failed"] == 2
 
         retried = result_json(
             await client.call_tool(
