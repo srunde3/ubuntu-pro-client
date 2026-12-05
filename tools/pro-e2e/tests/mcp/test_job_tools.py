@@ -140,6 +140,20 @@ async def test_mcp_list_dimensions_returns_values(monkeypatch):
     assert payload["machine_types"]
 
 
+@pytest.mark.asyncio
+async def test_mcp_find_scenarios_refuses_an_unknown_release(tmp_path):
+    fake_repo = make_repo_with_feature(tmp_path)
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.call_tool(
+            "find_scenarios", {"release": "nobel", "repo_root": str(fake_repo)}
+        )
+
+    error_text = result_error_text(result)
+    assert "Unknown release: nobel. Did you mean noble?" in error_text
+    assert "list_dimensions" in error_text
+
+
 # A scenario of the real features/cli/attach.feature with a jammy
 # lxd-container row.
 REAL_UNIT_SCENARIO = "Attach command with json output"

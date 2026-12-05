@@ -192,6 +192,9 @@ The tool fails loudly instead of guessing:
   exactly one. Rename one of the scenarios, or narrow the scope.
 - An unknown release, machine type, or feature in `create` is rejected rather
   than silently matching nothing.
+- A filter on `status`, `units`, `history` or `retry` naming a feature,
+  scenario, release or machine type that no unit of the campaign has, or a
+  state that does not exist, is rejected, listing the values it could be.
 - A record whose outcome, intent, cause or type is not a known value is
   rejected when the campaign is read.
 - A record a campaign could not have written, such as an attempt on a

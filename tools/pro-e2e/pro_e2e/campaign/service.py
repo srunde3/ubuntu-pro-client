@@ -288,10 +288,12 @@ class CampaignService:
         """
         with self._runner().lock():
             records = self._store.read_records(campaign_id)
+            statuses = reduce_units(records)
+            filters.refuse_unknown(status.unit for status in statuses)
             wanted = filters.state or PROBLEM_OUTCOMES
             selected = [
                 status
-                for status in reduce_units(records)
+                for status in statuses
                 if not status.in_flight
                 and status.state in wanted
                 and filters.matches_unit(status.unit)
@@ -511,11 +513,9 @@ class CampaignService:
                 )
             )
         records = self._store.read_records(campaign_id)
-        statuses = [
-            status
-            for status in reduce_units(records)
-            if filters.matches(status)
-        ]
+        everything = reduce_units(records)
+        filters.refuse_unknown(status.unit for status in everything)
+        statuses = [status for status in everything if filters.matches(status)]
 
         problem_units = problems(statuses)
         problems_cap, _ = self._cap(problems_limit)
@@ -740,11 +740,9 @@ class CampaignService:
     def _selected(
         self, campaign_id: str, filters: Filters
     ) -> list[UnitHistory]:
-        return [
-            status
-            for status in reduce_units(self._store.read_records(campaign_id))
-            if filters.matches(status)
-        ]
+        statuses = reduce_units(self._store.read_records(campaign_id))
+        filters.refuse_unknown(status.unit for status in statuses)
+        return [status for status in statuses if filters.matches(status)]
 
     def _check_max_jobs_ceiling(self, max_jobs: Mapping[Pool, int]) -> None:
         if self._max_jobs_ceiling is None:

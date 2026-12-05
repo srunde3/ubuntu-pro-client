@@ -6,7 +6,9 @@ queries here read it. A scenario's ``type``, ``example_columns`` and
 ``describe_feature`` shows them as they are.
 """
 
+import difflib
 import posixpath
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -202,3 +204,50 @@ def aggregate_dimensions(features: list[FeatureDetail]) -> Dimensions:
             for name, count in sorted(machine_type_counts.items())
         ],
     )
+
+
+class CatalogFilter(str, Enum):
+    """A field a query may narrow by, named as its parameter is."""
+
+    FEATURE = "feature"
+    SCENARIO = "scenario"
+    RELEASE = "release"
+    MACHINE_TYPE = "machine_type"
+    TAG = "tag"
+
+
+# Every value each filter may name.
+FilterValues = Mapping[CatalogFilter, frozenset[str]]
+
+
+def filter_values(features: Iterable[FeatureDetail]) -> FilterValues:
+    """Every value a filter may name in this catalog."""
+    known: dict[CatalogFilter, set[str]] = {
+        name: set() for name in CatalogFilter
+    }
+    for feature in features:
+        known[CatalogFilter.FEATURE].add(feature.path)
+        known[CatalogFilter.TAG].update(feature.tags)
+        for scenario in feature.scenarios:
+            known[CatalogFilter.SCENARIO].add(scenario.name)
+            known[CatalogFilter.TAG].update(scenario.tags)
+            for combo in scenario.combos:
+                known[CatalogFilter.RELEASE].add(combo.release)
+                known[CatalogFilter.MACHINE_TYPE].add(combo.machine_type)
+    return {name: frozenset(values) for name, values in known.items()}
+
+
+def unknown_filter(
+    given: Mapping[CatalogFilter, str | None], known: FilterValues
+) -> tuple[CatalogFilter, str, list[str]] | None:
+    """The first value given that ``known`` lacks, with close matches for
+    it, or None when every value given is known."""
+    for name, value in given.items():
+        values = known.get(name, frozenset())
+        if value is not None and value not in values:
+            return (
+                name,
+                value,
+                difflib.get_close_matches(value, sorted(values)),
+            )
+    return None

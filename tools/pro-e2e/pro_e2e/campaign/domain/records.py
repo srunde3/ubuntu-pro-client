@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Iterable, Mapping, Sequence
@@ -217,6 +218,36 @@ SCOPE_FIELDS = ("feature", "scenario", "release", "machine_type")
 
 class CampaignError(ValueError):
     """Invalid campaign input or stored record."""
+
+
+# Above this many values, suggest close matches instead of listing them all.
+_MAX_LISTED_VALUES = 15
+
+
+def reject_unknown(
+    values: Iterable[str], known: Iterable[str], label: str
+) -> None:
+    """Raise CampaignError naming every value ``known`` lacks, with the
+    known values or, when there are many, the close matches."""
+    ordered = sorted(set(known))
+    unknown = sorted(set(values) - set(ordered))
+    if not unknown:
+        return
+
+    if len(ordered) <= _MAX_LISTED_VALUES:
+        hint = "known values: {}".format(", ".join(ordered))
+    else:
+        close: list[str] = []
+        for value in unknown:
+            close.extend(difflib.get_close_matches(value, ordered, n=3))
+        hint = (
+            "did you mean: {}".format(", ".join(dict.fromkeys(close)))
+            if close
+            else "{} known values".format(len(ordered))
+        )
+    raise CampaignError(
+        "unknown {}: {}. {}".format(label, ", ".join(unknown), hint)
+    )
 
 
 @dataclass(frozen=True, order=True)
@@ -478,6 +509,24 @@ class Filters(Scope):
     """What a list query narrows units by: a scope, and unit states."""
 
     state: tuple[str, ...] = ()
+
+    def refuse_unknown(self, units: Iterable[Unit]) -> None:
+        """Raise CampaignError for a value no unit of the campaign has, or
+        a state that does not exist: an empty selection would hide the
+        typo."""
+        units = list(units)
+        for label, values, known in (
+            ("feature", self.feature, {u.feature for u in units}),
+            ("scenario", self.scenario, {u.scenario for u in units}),
+            ("release", self.release, {u.release for u in units}),
+            (
+                "machine_type",
+                self.machine_type,
+                {u.machine_type for u in units},
+            ),
+        ):
+            reject_unknown(values, known, label + " in this campaign")
+        reject_unknown(self.state, STATES, "state")
 
     def matches(self, status: UnitHistory) -> bool:
         return self.matches_unit(status.unit) and (

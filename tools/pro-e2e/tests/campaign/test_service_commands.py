@@ -904,6 +904,20 @@ class TestRetryUnits:
 
         assert {u.release for u in response.units} == {"jammy"}
 
+    def test_a_release_outside_the_campaign_is_refused(
+        self, campaigns, store, jobs
+    ):
+        create(store, units=[UNITS[0]], lxd_max_jobs=1)
+        campaigns.run(campaign_id=CAMPAIGN)
+        jobs.finish("job1", outcome="failed")
+        campaigns.reconcile()
+
+        with pytest.raises(CampaignError):
+            campaigns.retry_units(
+                campaign_id=CAMPAIGN, filters=Filters(release=("nobel",))
+            )
+        assert records_of(store, RetryRecord) == []
+
     def test_a_unit_in_flight_is_never_selected(self, campaigns, store):
         create(store, units=[UNITS[0]], lxd_max_jobs=1)
         campaigns.run(campaign_id=CAMPAIGN)

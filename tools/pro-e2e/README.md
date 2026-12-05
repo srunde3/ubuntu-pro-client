@@ -48,6 +48,18 @@ other.
 - `job_artifacts` -- returns a job's file paths, which of them exist, its `request`, its launch `record` (null until it starts) and its `result` (null until it ends).
 - `kill_job` -- kills a queued or running job, whichever process started it. The job ends `interrupted` with `interruption` `killed`, never as a failure; `killed` is false when there was nothing to stop.
 
+A filter value nothing has is rejected rather than answered with an empty
+list, and the error names the tool that lists the valid values:
+
+- `list_features` and `find_scenarios` take the releases and machine types
+  `list_dimensions` lists, and the tags on the features and scenarios
+  `describe_feature` shows.
+- `job_results` takes a `feature`, `scenario`, `release` or `machine_type`
+  that the checkout's feature files have, or that some job ran.
+- `campaign_status`, `unit_history` and `retry_units` take a `feature`,
+  `scenario`, `release` or `machine_type` that some unit of the campaign
+  has, and the unit states.
+
 Campaign tools are listed under [Campaigns](#campaigns).
 
 Release and substrate values are derived by parsing each feature's Gherkin `Examples` tables with the `behave` library, so the catalog always reflects the current feature files. Which machine types a job may run on is fixed in `pro_e2e/jobs/domain/pools.py`, copied from `features/machine_types.py`.

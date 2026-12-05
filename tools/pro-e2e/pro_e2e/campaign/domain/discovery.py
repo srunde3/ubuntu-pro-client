@@ -7,14 +7,15 @@ a Cartesian product.
 
 from __future__ import annotations
 
-import difflib
 from dataclasses import dataclass
-from typing import Iterable, Sequence
+from typing import Sequence
 
-from pro_e2e.campaign.domain.records import CampaignError, Scope, Unit
-
-# Above this many values, suggest close matches instead of listing them all.
-_MAX_LISTED_VALUES = 15
+from pro_e2e.campaign.domain.records import (
+    CampaignError,
+    Scope,
+    Unit,
+    reject_unknown,
+)
 
 
 @dataclass(frozen=True)
@@ -27,30 +28,6 @@ class CatalogScenario:
     combos: tuple[tuple[str, str], ...]
 
 
-def _reject_unknown(
-    values: Iterable[str], known: set[str], label: str
-) -> None:
-    unknown = sorted(set(values) - known)
-    if not unknown:
-        return
-
-    ordered = sorted(known)
-    if len(ordered) <= _MAX_LISTED_VALUES:
-        hint = "known values: {}".format(", ".join(ordered))
-    else:
-        close: list[str] = []
-        for value in unknown:
-            close.extend(difflib.get_close_matches(value, ordered, n=3))
-        hint = (
-            "did you mean: {}".format(", ".join(dict.fromkeys(close)))
-            if close
-            else "{} known values".format(len(ordered))
-        )
-    raise CampaignError(
-        "unknown {}: {}. {}".format(label, ", ".join(unknown), hint)
-    )
-
-
 def discover_units(
     features: Sequence[str],
     scenarios: Sequence[CatalogScenario],
@@ -61,17 +38,17 @@ def discover_units(
     Raises CampaignError for a release, machine type or feature the catalog
     does not have, rather than silently matching nothing.
     """
-    _reject_unknown(
+    reject_unknown(
         scope.release,
         {release for s in scenarios for release, _ in s.combos},
         "release",
     )
-    _reject_unknown(
+    reject_unknown(
         scope.machine_type,
         {machine_type for s in scenarios for _, machine_type in s.combos},
         "machine_type",
     )
-    _reject_unknown(scope.feature, set(features), "feature")
+    reject_unknown(scope.feature, set(features), "feature")
 
     # Which scenarios offer each unit. A unit is keyed by its scenario's
     # name, so two scenarios sharing a name and a combo leave a key that

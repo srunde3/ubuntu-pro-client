@@ -427,6 +427,18 @@ class TestCampaignStatus:
 
         assert status.summary.counts.unattempted == 1
 
+    @pytest.mark.parametrize(
+        "query", ["campaign_status", "list_units", "unit_history"]
+    )
+    def test_a_release_outside_the_campaign_is_refused(self, service, query):
+        # noble is in the catalog, but not in this campaign.
+        create(service, releases=["jammy"])
+
+        with pytest.raises(CampaignError):
+            getattr(service, query)(
+                campaign_id="1234567", filters=Filters(release=("noble",))
+            )
+
     def test_a_state_filter_selects_units(self, service, store):
         create(service)
         store.append(

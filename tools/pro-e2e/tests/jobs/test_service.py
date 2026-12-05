@@ -7,6 +7,7 @@ from pro_e2e.jobs.adapters import (
     LocalJobResultStore,
     LocalJobResultStoreFactory,
 )
+from pro_e2e.jobs.domain.catalog import CatalogFilter
 from pro_e2e.jobs.domain.limits import (
     DEFAULT_JOB_LIST_LIMIT,
     MAX_JOB_LIST_LIMIT,
@@ -23,7 +24,12 @@ from pro_e2e.jobs.messages import (
     RepoState,
 )
 from pro_e2e.jobs.ports import JobStartError
-from pro_e2e.jobs.service import JobService, JobServiceError, UnknownJobError
+from pro_e2e.jobs.service import (
+    WHERE_FILTER_VALUES_ARE_LISTED,
+    JobService,
+    JobServiceError,
+    UnknownJobError,
+)
 from tests.conftest import (
     UNIT_FEATURE,
     UNIT_SCENARIO,
@@ -235,6 +241,30 @@ def test_find_scenarios_filters_combos_by_machine_type(tmp_path):
     assert result["matches"][0]["combos"] == [
         {"release": "resolute", "machine_type": "lxd-vm"}
     ]
+
+
+# A value of each catalog filter that _OUTLINE_FEATURE does not have.
+UNKNOWN_CATALOG_VALUE = {
+    CatalogFilter.RELEASE: "bionic",
+    CatalogFilter.MACHINE_TYPE: "lxd-vn",
+    CatalogFilter.TAG: "arm46",
+}
+
+
+@pytest.mark.parametrize("query", ["list_features", "find_scenarios"])
+@pytest.mark.parametrize("name, value", UNKNOWN_CATALOG_VALUE.items(), ids=str)
+def test_a_catalog_query_refuses_an_unknown_filter_value(
+    tmp_path, query, name, value
+):
+    repo_root = _make_repo_with_outline(tmp_path)
+    service = _make_service(FakeWorkspace(repo_root=repo_root))
+
+    with pytest.raises(JobServiceError):
+        getattr(service, query)(**{name.value: value})
+
+
+def test_every_filter_says_where_its_values_are_listed():
+    assert set(WHERE_FILTER_VALUES_ARE_LISTED) == set(CatalogFilter)
 
 
 def test_run_job_rejects_unlisted_feature(tmp_path):
@@ -1251,6 +1281,36 @@ def test_get_results_rejects_an_invalid_state(tmp_path):
 
     with pytest.raises(JobServiceError, match="Invalid state filter"):
         service.job_results(state="bogus")
+
+
+def test_get_results_refuses_a_value_neither_catalog_nor_job_has(tmp_path):
+    launched(tmp_path)
+    service = job_service(tmp_path, FakeJobLauncher(tmp_path))
+
+    with pytest.raises(JobServiceError):
+        service.job_results(release="nobel")
+
+
+def test_get_results_accepts_a_value_only_a_job_has(tmp_path):
+    # A job run from another checkout names a feature this one lacks.
+    launched(tmp_path, feature="features/elsewhere.feature")
+    service = job_service(tmp_path, FakeJobLauncher(tmp_path))
+
+    result = service.job_results(feature="features/elsewhere.feature")
+
+    assert [r.job_id for r in result.results] == [JOB_ID]
+
+
+def test_get_results_accepts_a_catalog_value_no_job_has(tmp_path):
+    repo_root = _make_repo_with_outline(tmp_path)
+    service = _make_service(
+        FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path / "jobs"),
+        launcher=FakeJobLauncher(tmp_path / "jobs"),
+    )
+
+    result = service.job_results(release="resolute")
+
+    assert result.results == []
 
 
 def test_get_results_rejects_a_non_positive_limit(tmp_path):

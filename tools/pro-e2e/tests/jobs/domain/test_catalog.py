@@ -192,3 +192,65 @@ def test_match_unit(scenarios, expected):
     )
 
     assert match == expected
+
+
+FILTERED_FEATURE = catalog.FeatureDetail(
+    path="features/cli/attach.feature",
+    title="CLI attach",
+    tags=["uses.config.contract_token"],
+    requires_config=[],
+    scenarios=[
+        catalog.ScenarioSummary(
+            name="Attach on a machine",
+            type="scenario_outline",
+            tags=["arm64"],
+            requires_config=[],
+            example_columns=[],
+            combos=[
+                catalog.Combo(release="jammy", machine_type="lxd-container"),
+                catalog.Combo(release="noble", machine_type="lxd-vm"),
+            ],
+        ),
+    ],
+)
+
+
+# What each filter may name in FILTERED_FEATURE: a tag may sit on the
+# feature or on a scenario.
+FILTER_VALUES = {
+    catalog.CatalogFilter.FEATURE: {"features/cli/attach.feature"},
+    catalog.CatalogFilter.SCENARIO: {"Attach on a machine"},
+    catalog.CatalogFilter.RELEASE: {"jammy", "noble"},
+    catalog.CatalogFilter.MACHINE_TYPE: {"lxd-container", "lxd-vm"},
+    catalog.CatalogFilter.TAG: {"uses.config.contract_token", "arm64"},
+}
+
+
+def test_every_filter_has_expected_values():
+    assert set(FILTER_VALUES) == set(catalog.CatalogFilter)
+
+
+def test_filter_values_are_every_value_in_the_catalog():
+    known = catalog.filter_values([FILTERED_FEATURE])
+
+    assert known == FILTER_VALUES
+
+
+def test_every_value_known_is_no_unknown_filter():
+    given = {
+        catalog.CatalogFilter.RELEASE: "noble",
+        catalog.CatalogFilter.TAG: None,
+    }
+
+    assert catalog.unknown_filter(given, FILTER_VALUES) is None
+
+
+def test_an_unknown_value_comes_with_its_close_matches():
+    given = {
+        catalog.CatalogFilter.MACHINE_TYPE: "lxd-container",
+        catalog.CatalogFilter.RELEASE: "nobel",
+    }
+
+    unknown = catalog.unknown_filter(given, FILTER_VALUES)
+
+    assert unknown == (catalog.CatalogFilter.RELEASE, "nobel", ["noble"])

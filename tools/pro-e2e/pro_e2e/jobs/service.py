@@ -5,14 +5,18 @@ from pathlib import Path
 from typing import Any, Callable, ContextManager
 
 from pro_e2e.jobs.domain.catalog import (
+    CatalogFilter,
     FeatureDetail,
+    FilterValues,
     UnitMatch,
     aggregate_dimensions,
     catalog_entry,
+    filter_values,
     filtered_combos,
     match_unit,
     normalize_feature_arg,
     scenario_matches,
+    unknown_filter,
 )
 from pro_e2e.jobs.domain.config import (
     CheckoutConfig,
@@ -137,6 +141,34 @@ class UnknownJobError(JobServiceError):
         )
 
 
+# Where a caller finds the values each filter may name.
+WHERE_FILTER_VALUES_ARE_LISTED = {
+    CatalogFilter.FEATURE: "list_features to see known features",
+    CatalogFilter.SCENARIO: "describe_feature to see a feature's scenarios",
+    CatalogFilter.RELEASE: "list_dimensions to see known releases",
+    CatalogFilter.MACHINE_TYPE: "list_dimensions to see known machine types",
+    CatalogFilter.TAG: "describe_feature to see a feature's tags",
+}
+
+
+def _refuse_unknown(
+    given: dict[CatalogFilter, str | None], known: FilterValues
+) -> None:
+    """Refuse a filter value nothing has: an empty result would hide the
+    typo."""
+    unknown = unknown_filter(given, known)
+    if unknown is None:
+        return
+    name, value, close = unknown
+    suggestion = (
+        " Did you mean {}?".format(" or ".join(close)) if close else ""
+    )
+    raise JobServiceError(
+        f"Unknown {name.value}: {value}.{suggestion} "
+        f"Call {WHERE_FILTER_VALUES_ARE_LISTED[name]}."
+    )
+
+
 class JobService:
     """Coordinates feature discovery and behave job lifecycle.
 
@@ -186,6 +218,14 @@ class JobService:
             raise JobServiceError(str(exc)) from exc
 
         details = self._framework.catalog(resolved_repo_root)
+        _refuse_unknown(
+            {
+                CatalogFilter.RELEASE: release,
+                CatalogFilter.MACHINE_TYPE: machine_type,
+                CatalogFilter.TAG: tag,
+            },
+            filter_values(details),
+        )
         features = [
             to_catalog_entry(catalog_entry(detail))
             for detail in details
@@ -269,6 +309,14 @@ class JobService:
             raise JobServiceError(str(exc)) from exc
 
         details = self._framework.catalog(resolved_repo_root)
+        _refuse_unknown(
+            {
+                CatalogFilter.RELEASE: release,
+                CatalogFilter.MACHINE_TYPE: machine_type,
+                CatalogFilter.TAG: tag,
+            },
+            filter_values(details),
+        )
         matches: list[ScenarioMatch] = []
         for detail in details:
             for scenario in detail.scenarios:
@@ -803,11 +851,23 @@ class JobService:
         limit = min(limit, MAX_RESULTS_LIMIT)
 
         results = self._results.bind(self._jobs_dir())
+        requests = {
+            job_id: request
+            for job_id in results.list_job_ids()
+            if (request := results.read_request(job_id)) is not None
+        }
+        given = {
+            CatalogFilter.FEATURE: normalized_feature,
+            CatalogFilter.SCENARIO: scenario or None,
+            CatalogFilter.RELEASE: release or None,
+            CatalogFilter.MACHINE_TYPE: machine_type or None,
+        }
+        if any(value is not None for value in given.values()):
+            _refuse_unknown(given, self._result_filter_values(requests))
 
         matched: list[tuple[str, JobListing]] = []
-        for job_id in results.list_job_ids():
-            request = results.read_request(job_id)
-            if request is None or not job_matches_result_filters(
+        for job_id, request in requests.items():
+            if not job_matches_result_filters(
                 request,
                 job_id=job_id,
                 job_ids=job_ids_filter,
@@ -832,6 +892,29 @@ class JobService:
             truncated=len(matched) > limit,
             limit_clamped=limit_clamped,
         )
+
+    def _result_filter_values(
+        self, requests: dict[str, JobRequest]
+    ) -> FilterValues:
+        """What a job_results filter may name: anything the checkout's
+        catalog has, or any job ran, for a job run from another checkout."""
+        try:
+            repo_root = self._workspace.resolve_repo_root(None)
+        except ValueError as exc:
+            raise JobServiceError(str(exc)) from exc
+        catalog = filter_values(self._framework.catalog(repo_root))
+        ran = {
+            CatalogFilter.FEATURE: {r.feature for r in requests.values()},
+            CatalogFilter.SCENARIO: {r.scenario for r in requests.values()},
+            CatalogFilter.RELEASE: {r.release for r in requests.values()},
+            CatalogFilter.MACHINE_TYPE: {
+                r.machine_type for r in requests.values()
+            },
+        }
+        return {
+            name: values | ran.get(name, set())
+            for name, values in catalog.items()
+        }
 
     def _job_result(
         self, job_id: str, listing: JobListing, results: JobResultStore

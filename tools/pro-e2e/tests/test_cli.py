@@ -388,6 +388,14 @@ class TestQueries:
         assert result["in_flight"] == []
         assert result["problems"] == []
 
+    def test_a_release_outside_the_campaign_is_refused(self, run):
+        run(["campaign", "create", "--release", "jammy"])
+
+        error = run(["campaign", "status", "--release", "noble"], expect=2)
+
+        assert "unknown release in this campaign: noble" in error
+        assert "known values: jammy" in error
+
     def test_status_reports_problems(self, planned, run, campaign_file):
         record(
             campaign_file,
@@ -767,6 +775,12 @@ class TestCatalogue:
         found = command("scenario", "find", "--release", "noble")
 
         assert [m["scenario"] for m in found["matches"]] == ["A"]
+
+    def test_an_unknown_release_is_refused(self, command):
+        error = command("scenario", "find", "--release", "nobel", expect=2)
+
+        assert "Unknown release: nobel. Did you mean noble?" in error
+        assert "list_dimensions" in error
 
     def test_dimension_list(self, command):
         dimensions = command("dimension", "list")

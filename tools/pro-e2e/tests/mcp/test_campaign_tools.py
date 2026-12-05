@@ -562,6 +562,22 @@ async def test_an_unknown_event_kind_is_an_error(repo, jobs):
 
 
 @pytest.mark.asyncio
+async def test_a_filter_value_outside_the_campaign_is_refused(repo):
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool(
+            "create_campaign",
+            {"campaign_id": "1234567", "releases": ["jammy"]},
+        )
+        result = await client.call_tool(
+            "campaign_status", {"campaign_id": "1234567", "release": "noble"}
+        )
+
+    error_text = result_error_text(result)
+    assert "unknown release in this campaign: noble" in error_text
+    assert "known values: jammy" in error_text
+
+
+@pytest.mark.asyncio
 async def test_a_timeout_beyond_the_server_limit_is_refused(repo, jobs):
     async with create_connected_server_and_client_session(mcp) as client:
         await client.call_tool("create_campaign", {"campaign_id": "1234567"})

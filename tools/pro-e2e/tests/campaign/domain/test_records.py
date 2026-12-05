@@ -5,12 +5,14 @@ import json
 import pytest
 
 from pro_e2e.campaign.domain.records import (
+    SCOPE_FIELDS,
     WRITABLE_INTENTS,
     CampaignError,
     CampaignRecord,
     CampaignState,
     Cause,
     Failure,
+    Filters,
     FinishedRecord,
     InstanceResult,
     InstanceStatus,
@@ -208,3 +210,41 @@ class TestStringEnums:
 
         with pytest.raises(CampaignError, match="intent must be one of"):
             parse_record(raw)
+
+
+UNIT_B = Unit("features/b.feature", "B", "noble", "lxd-vm")
+
+
+# For each filter field, a value no unit of [UNIT_A, UNIT_B] has; for state,
+# one that is no unit state.
+UNKNOWN_FILTER_VALUE = {
+    "feature": "features/c.feature",
+    "scenario": "C",
+    "release": "resolute",
+    "machine_type": "wsl",
+    "state": "errored",
+}
+
+
+def test_every_filter_field_has_an_unknown_value():
+    assert set(UNKNOWN_FILTER_VALUE) == {*SCOPE_FIELDS, "state"}
+
+
+@pytest.mark.parametrize("field, value", UNKNOWN_FILTER_VALUE.items())
+def test_a_filter_naming_a_value_no_unit_has_is_refused(field, value):
+    filters = Filters(**{field: (value,)})
+
+    with pytest.raises(CampaignError):
+        filters.refuse_unknown([UNIT_A, UNIT_B])
+
+
+def test_a_filter_naming_only_values_the_units_have_is_accepted():
+    filters = Filters(
+        feature=(UNIT_B.feature,),
+        scenario=(UNIT_A.scenario,),
+        release=(UNIT_A.release,),
+        machine_type=(UNIT_B.machine_type,),
+        state=(UnitState.PASSED,),
+    )
+
+    filters.refuse_unknown([UNIT_A, UNIT_B])
