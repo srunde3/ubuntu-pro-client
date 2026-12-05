@@ -38,6 +38,8 @@ jobs:
         run: uv run flake8 pro_e2e tests
       - name: Mypy
         run: uv run mypy pro_e2e
+      - name: Import contracts
+        run: uv run lint-imports
   unit-tests:
     name: Unit Tests
     runs-on: ubuntu-22.04

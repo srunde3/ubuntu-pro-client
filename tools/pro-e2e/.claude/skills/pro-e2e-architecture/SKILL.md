@@ -143,4 +143,4 @@ uv run lint-imports
 
 Coverage is a signal, not a gate: nothing fails on a number. The report lists the lines and branches each file misses. Read them for the files you changed, and either cover them or say in the commit why they stay uncovered.
 
-`uv sync --extra lint` alone removes pytest from the environment. Always sync both extras together. This is a local project, so nothing runs these checks for you.
+`uv sync --extra lint` alone removes pytest from the environment. Always sync both extras together. CI runs these checks, without coverage, on every push and pull request that touches `tools/pro-e2e`, but a commit must pass them locally first.

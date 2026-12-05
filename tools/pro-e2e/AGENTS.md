@@ -1,6 +1,6 @@
 # AGENTS.md for tools/pro-e2e
 
-This is a standalone `uv` project, `pro-e2e`: it runs ubuntu-pro-client's behave scenarios as jobs and records campaigns of them, from the `pro-e2e` command or over MCP. Its one package, `pro_e2e`, has four parts: `jobs/`, `campaign/`, `mcp/` and `cli.py`. It is a local project with no consumers. Nothing here runs in CI.
+This is a standalone `uv` project, `pro-e2e`: it runs ubuntu-pro-client's behave scenarios as jobs and records campaigns of them, from the `pro-e2e` command or over MCP. Its one package, `pro_e2e`, has four parts: `jobs/`, `campaign/`, `mcp/` and `cli.py`. It is a local project with no consumers. CI runs the formatting, lint, type and import checks and the tests other than the e2e tests on every push and pull request that touches it; the e2e tests run only locally.
 
 ## Read before changing code
 
