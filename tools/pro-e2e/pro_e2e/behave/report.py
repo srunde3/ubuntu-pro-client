@@ -139,7 +139,7 @@ def _failures(
                 step=name,
                 status=status,
                 message=message,
-                message_omitted=0,
+                truncated=False,
                 traceback=traceback,
             )
         )

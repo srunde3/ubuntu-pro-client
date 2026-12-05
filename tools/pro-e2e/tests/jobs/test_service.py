@@ -928,7 +928,7 @@ FAILURE = Failure(
     step="Then it works",
     status="failed",
     message="boom",
-    message_omitted=0,
+    truncated=False,
     traceback="",
 )
 
@@ -1032,7 +1032,7 @@ def test_a_brief_row_shows_what_did_not_pass_without_tracebacks(tmp_path):
                 step=FAILURE.step,
                 status=FAILURE.status,
                 message=FAILURE.message,
-                message_omitted=0,
+                truncated=False,
             ).model_dump(mode="json")
         ],
     }

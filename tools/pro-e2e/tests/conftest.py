@@ -407,7 +407,7 @@ def job_result(outcome="passed", job_id="job", failures=(), reason=""):
             CampaignFailure(
                 **{
                     "instance": "",
-                    "message_omitted": 0,
+                    "truncated": False,
                     "traceback": "",
                     **raw,
                 }

@@ -11,6 +11,7 @@ from pro_e2e.campaign.domain.records import (
     Outcome,
     StringEnum,
     cut_message,
+    shown_message,
 )
 
 
@@ -178,19 +179,33 @@ def unit_event_kind(outcome: str) -> str:
     )
 
 
-def shorten_failures(data: dict[str, Any], chars: int) -> dict[str, Any]:
+def shown_failures(
+    data: dict[str, Any], chars: int, errors_command: str
+) -> dict[str, Any]:
     """A copy of an event body with each failure's message cut to ``chars``,
-    counting what was cut in ``message_omitted``."""
+    and every cut message ending by naming ``errors_command``, which shows
+    the rest."""
     failures = data.get("failures")
     if not isinstance(failures, list):
         return dict(data)
-    return {**data, "failures": [_shortened(f, chars) for f in failures]}
+    job_id = str(data.get("job_id", ""))
+    return {
+        **data,
+        "failures": [
+            _shown(failure, chars, job_id, errors_command)
+            for failure in failures
+        ],
+    }
 
 
-def _shortened(failure: Any, chars: int) -> Any:
+def _shown(failure: Any, chars: int, job_id: str, errors_command: str) -> Any:
     if not isinstance(failure, dict) or "message" not in failure:
         return failure
-    message, omitted = cut_message(
-        str(failure["message"]), int(failure["message_omitted"]), chars
+    message, truncated = cut_message(
+        str(failure["message"]), bool(failure["truncated"]), chars
     )
-    return {**failure, "message": message, "message_omitted": omitted}
+    return {
+        **failure,
+        "message": shown_message(message, truncated, job_id, errors_command),
+        "truncated": truncated,
+    }

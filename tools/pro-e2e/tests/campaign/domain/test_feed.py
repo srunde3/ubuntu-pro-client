@@ -163,7 +163,7 @@ def test_a_failure_carries_its_failing_steps():
         step="Then it works",
         status="failed",
         message="it did not",
-        message_omitted=0,
+        truncated=False,
         traceback='Traceback (most recent call last):\n  File "steps.py"',
     )
     records = [

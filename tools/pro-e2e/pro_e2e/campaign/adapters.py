@@ -393,7 +393,7 @@ def job_status(response: Any) -> JobStatus:
                 step=failure.step,
                 status=failure.status,
                 message=failure.message,
-                message_omitted=failure.message_omitted,
+                truncated=failure.truncated,
                 traceback=failure.traceback,
             )
             for failure in getattr(response, "failures", [])

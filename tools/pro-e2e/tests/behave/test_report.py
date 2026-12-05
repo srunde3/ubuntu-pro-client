@@ -132,7 +132,7 @@ def test_failing_steps_are_the_failures(tmp_path):
             step="it works",
             status="failed",
             message=JOINED_ERROR,
-            message_omitted=0,
+            truncated=False,
             traceback="",
         ),
     )
@@ -250,7 +250,7 @@ def sbuild_failure(line):
         step=SBUILD_STEP,
         status="error",
         message=SBUILD_FAILED,
-        message_omitted=0,
+        truncated=False,
         traceback=SBUILD_FRAMES,
     )
 
@@ -295,7 +295,7 @@ def test_an_assertion_s_message_and_frames_come_from_the_report():
             step="I apt install `base-files=9.4ubuntu4 wget=1.17.1-1ubuntu1`",
             status="failed",
             message=ASSERTION,
-            message_omitted=0,
+            truncated=False,
             traceback=APT_INSTALL_FRAMES,
         ),
     )

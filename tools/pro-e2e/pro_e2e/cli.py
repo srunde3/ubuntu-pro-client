@@ -82,6 +82,10 @@ FRAMEWORK = BehaveFramework()
 # The module each job's process runs as (``pro_e2e/job_process.py``).
 JOB_PROCESS = "pro_e2e.job_process"
 
+# How a person at the CLI sees a job's errors: named at the end of a cut
+# failure message.
+ERRORS_COMMAND = "pro-e2e job errors"
+
 
 def _service(
     campaign_dir: Path, args: argparse.Namespace | None = None
@@ -104,6 +108,7 @@ def _service(
         features=CatalogFeatureReader(FRAMEWORK.catalog),
         now=system_now,
         repo_state=repo_state,
+        errors_command=ERRORS_COMMAND,
         max_jobs_ceiling=ceiling,
         jobs=jobs,
     )
@@ -267,6 +272,7 @@ def _command_list(args: argparse.Namespace) -> BaseModel:
         features=CatalogFeatureReader(FRAMEWORK.catalog),
         now=system_now,
         repo_state=repo_state,
+        errors_command=ERRORS_COMMAND,
     ).list_campaigns()
 
 
@@ -390,6 +396,7 @@ def _reconcile(args: argparse.Namespace) -> None:
             features=CatalogFeatureReader(FRAMEWORK.catalog),
             now=system_now,
             repo_state=repo_state,
+            errors_command=ERRORS_COMMAND,
             jobs=_job_runner(_job_service(state)),
         ).reconcile()
     except (JobServiceError, CampaignError, OSError) as error:

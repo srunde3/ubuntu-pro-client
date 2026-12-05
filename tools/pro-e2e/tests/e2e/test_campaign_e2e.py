@@ -56,6 +56,7 @@ def campaigns_over(service, store):
         features=CatalogFeatureReader(BehaveFramework().catalog),
         now=system_now,
         repo_state=repo_state,
+        errors_command="job_errors",
         max_jobs_ceiling=service.read_config().max_jobs,
         jobs=ServiceJobRunner(
             service, refusal=JobServiceError, unknown_job=UnknownJobError

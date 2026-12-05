@@ -212,16 +212,15 @@ class InstanceResult(InstanceSummary):
 class FailureSummary(BaseModel):
     """One failing step of an instance, without its traceback.
 
-    ``message`` says what went wrong. ``message_omitted`` counts the
-    characters a bounded copy left out of it; it is 0 when the message is
-    whole, as in ``result.json``.
+    ``message`` says what went wrong. ``truncated`` says a bounded copy
+    cut it; ``result.json`` keeps it whole.
     """
 
     instance: str
     step: str
     status: str
     message: str
-    message_omitted: int
+    truncated: bool
 
 
 class Failure(FailureSummary):

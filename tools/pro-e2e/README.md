@@ -375,9 +375,12 @@ behave writes a step's text into its report only for a failed assertion.
 For any other exception in a step, the message and frames are read from the
 job's log, under the failing step.
 
-`message_omitted` counts the characters a bounded copy left out of
-`message`, and is 0 when the message is whole. A campaign's record of a
-failure holds at most 2,000 characters of its message.
+`truncated` says a bounded copy cut `message`; the job's own result keeps
+it whole. A campaign's record of a failure holds at most 2,000 characters
+of its message. A cut message, as the CLI or an MCP tool shows it, ends
+with a marker naming the command that shows the rest:
+`… [truncated: job_errors <job_id> shows the rest]` over MCP, and
+`pro-e2e job errors <job_id>` in its place from the CLI.
 
 ## Testing
 

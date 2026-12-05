@@ -41,6 +41,7 @@ def service(tmp_path, features):
         features=features,
         now=lambda: AT,
         repo_state=lambda root: REPO,
+        errors_command=ERRORS_COMMAND,
         max_jobs_ceiling={Pool.LXD: 8, Pool.CLOUD: 2, Pool.WSL: 1},
     )
 
@@ -62,6 +63,7 @@ def _service_over(
         features=FakeFeatureReader(units),
         now=lambda: AT,
         repo_state=lambda root: REPO,
+        errors_command=ERRORS_COMMAND,
         max_jobs_ceiling=ceiling,
     )
 
@@ -509,6 +511,9 @@ class TestUnitHistory:
         assert result.limit_clamped
 
 
+# How this test's reader sees a job's errors.
+ERRORS_COMMAND = "show-errors"
+
 # Any lengths: a message, and a shorter cut of it.
 WHOLE = 50
 SHORT = 5
@@ -535,7 +540,7 @@ class TestAwaitEvents:
                             step="s",
                             status="failed",
                             message="x" * WHOLE,
-                            message_omitted=0,
+                            truncated=False,
                             traceback="",
                         ),
                     ),
@@ -552,11 +557,12 @@ class TestAwaitEvents:
 
         (cut,) = short.events[0].data["failures"]
         (kept,) = whole.events[0].data["failures"]
-        assert (cut["message"], cut["message_omitted"]) == (
-            "x" * SHORT,
-            WHOLE - SHORT,
+        assert (cut["message"], cut["truncated"]) == (
+            "x" * SHORT
+            + "… [truncated: {} job1 shows the rest]".format(ERRORS_COMMAND),
+            True,
         )
-        assert (kept["message"], kept["message_omitted"]) == ("x" * WHOLE, 0)
+        assert (kept["message"], kept["truncated"]) == ("x" * WHOLE, False)
 
     def test_creating_a_campaign_announces_it(self, service):
         create(service, install_from="proposed", max_jobs={Pool.LXD: 4})

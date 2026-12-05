@@ -33,6 +33,7 @@ from pro_e2e.campaign.domain.records import (
     cut_message,
     encode_record,
     parse_record,
+    shown_message,
 )
 from pro_e2e.jobs.domain.pools import Pool
 
@@ -79,7 +80,7 @@ RECORD_OF_TYPE = {
                 "Then it works",
                 "failed",
                 "it did not",
-                0,
+                False,
                 'Traceback (most recent call last):\n  File "steps.py"',
             ),
         ),
@@ -130,33 +131,53 @@ def test_an_instance_with_an_unknown_status_is_refused():
         parse_record(raw)
 
 
-@pytest.mark.parametrize("omitted", ["3", True, None], ids=repr)
-def test_a_failure_whose_omitted_count_is_not_an_int_is_refused(omitted):
+@pytest.mark.parametrize("truncated", ["yes", 0, None], ids=repr)
+def test_a_failure_whose_truncated_flag_is_not_a_bool_is_refused(truncated):
     raw = encode_record(RECORD_OF_TYPE[RecordType.FINISHED])
-    raw["failures"][0]["message_omitted"] = omitted
+    raw["failures"][0]["truncated"] = truncated
 
     with pytest.raises(CampaignError):
         parse_record(raw)
 
 
-# Characters an earlier copy already left out of a message.
-ALREADY_OMITTED = 4
 BOUND = 3
 
 
 @pytest.mark.parametrize(
-    "message, expected",
+    "message, truncated, expected",
     [
-        pytest.param("abc", ("abc", ALREADY_OMITTED), id="within-the-bound"),
+        pytest.param("abc", False, ("abc", False), id="within-the-bound"),
+        pytest.param("abcdef", False, ("abc", True), id="past-the-bound"),
+        pytest.param("abc", True, ("abc", True), id="already-cut"),
+    ],
+)
+def test_a_cut_message_says_it_is_cut(message, truncated, expected):
+    cut = cut_message(message, truncated, BOUND)
+
+    assert cut == expected
+
+
+JOB = "job-1"
+COMMAND = "show-errors"
+
+
+@pytest.mark.parametrize(
+    "truncated, expected",
+    [
+        pytest.param(False, "abc", id="whole"),
         pytest.param(
-            "abcdef", ("abc", ALREADY_OMITTED + 3), id="past-the-bound"
+            True,
+            "abc… [truncated: show-errors job-1 shows the rest]",
+            id="cut",
         ),
     ],
 )
-def test_a_cut_message_counts_what_it_left_out(message, expected):
-    cut = cut_message(message, ALREADY_OMITTED, BOUND)
+def test_a_cut_message_names_the_command_that_shows_the_rest(
+    truncated, expected
+):
+    shown = shown_message("abc", truncated, JOB, COMMAND)
 
-    assert cut == expected
+    assert shown == expected
 
 
 def test_an_intent_needs_a_command_as_its_cause():

@@ -727,7 +727,7 @@ class TestServiceJobRunner:
                     step="Then it works",
                     status="failed",
                     message="it did not",
-                    message_omitted=0,
+                    truncated=False,
                     traceback=TRACEBACK,
                 )
             ],
@@ -753,7 +753,7 @@ class TestServiceJobRunner:
                     step="Then it works",
                     status="failed",
                     message="it did not",
-                    message_omitted=0,
+                    truncated=False,
                     traceback=TRACEBACK,
                 ),
             ),
@@ -816,6 +816,7 @@ class TestCampaignsShareTheJobQueue:
             features=CatalogFeatureReader(BehaveFramework().catalog),
             now=lambda: AT,
             repo_state=lambda root: RepoState(root=str(root)),
+            errors_command="job_errors",
             jobs=ServiceJobRunner(
                 service,
                 refusal=JobServiceError,

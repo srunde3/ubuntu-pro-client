@@ -32,7 +32,7 @@ from pro_e2e.campaign.domain.classify import KILLED, MAX_RECORD_MESSAGE_CHARS
 from pro_e2e.campaign.domain.events import (
     event_matches,
     expand_event_kinds,
-    shorten_failures,
+    shown_failures,
 )
 from pro_e2e.campaign.domain.feed import derive_feed
 from pro_e2e.campaign.domain.records import (
@@ -149,13 +149,18 @@ class CampaignService:
         monotonic: Callable[[], float] = time.monotonic,
         overdue_seconds: float = DEFAULT_OVERDUE_SECONDS,
         jobs: JobRunner | None = None,
+        errors_command: str,
     ) -> None:
         """``max_jobs_ceiling`` caps a campaign's max jobs in each pool: the
         checkout's own. ``None`` means no ceiling applies.
 
         ``jobs`` is the job service; without it, the commands that queue or
         kill jobs are refused, and creating a campaign takes no lock.
+
+        ``errors_command`` is how this front end's reader sees a job's
+        errors, named at the end of every cut failure message.
         """
+        self._errors_command = errors_command
         self._store = store
         self._features = features
         self._jobs = jobs
@@ -585,8 +590,9 @@ class CampaignService:
         means everything. A timeout returns an empty batch rather than an
         error, and the campaign summary comes back either way, so a quiet
         stretch still tells the caller where things stand. ``failure_chars``
-        shortens the messages a ``unit.failed`` event carries, counting
-        what it cut in each failure's ``message_omitted``.
+        shortens the messages a ``unit.failed`` event carries. A cut message
+        is marked ``truncated`` and ends by naming the command that shows
+        the rest.
 
         The events are derived from the campaign's records on every read,
         so ``seq`` numbers the same events the same way across restarts.
@@ -618,7 +624,9 @@ class CampaignService:
                     seq=event.seq,
                     kind=event.kind,
                     at=event.at,
-                    data=shorten_failures(event.data, failure_chars),
+                    data=shown_failures(
+                        event.data, failure_chars, self._errors_command
+                    ),
                 )
                 for event in events
             ],

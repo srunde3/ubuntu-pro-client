@@ -146,7 +146,7 @@ def job_row(files: JobFiles, full: bool) -> JobRow | FullJobRow:
                 step=failure.step,
                 status=failure.status,
                 message=failure.message,
-                message_omitted=failure.message_omitted,
+                truncated=failure.truncated,
             )
             for failure in (result.failures if result is not None else [])
         ],

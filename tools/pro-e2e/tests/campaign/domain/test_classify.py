@@ -47,13 +47,13 @@ def finished(outcome, job_id="job1", reason="", failures=()):
 TRACEBACK = 'Traceback (most recent call last):\n  File "steps.py", line 1'
 
 
-def failure(n, message="it did not", omitted=0):
+def failure(n, message="it did not", truncated=False):
     return Failure(
         instance=ROW.id,
         step="step {}".format(n),
         status="failed",
         message=message,
-        message_omitted=omitted,
+        truncated=truncated,
         traceback=TRACEBACK,
     )
 
@@ -97,19 +97,15 @@ def test_the_attempt_keeps_every_failing_step():
     assert classified.failures == tuple(failures)
 
 
-# Any count: how much of the message is past the record's bound.
-PAST_THE_BOUND = 7
-
-
-def test_a_long_message_is_cut_to_an_excerpt_that_counts_what_it_left_out():
-    message = "x" * (MAX_RECORD_MESSAGE_CHARS + PAST_THE_BOUND)
+def test_a_long_message_is_cut_to_an_excerpt_marked_truncated():
+    message = "x" * (MAX_RECORD_MESSAGE_CHARS + 1)
 
     classified = classify_result(
         UNIT_A, finished("failed", failures=[failure(1, message)]), AT
     )
 
     assert classified.failures == (
-        failure(1, "x" * MAX_RECORD_MESSAGE_CHARS, omitted=PAST_THE_BOUND),
+        failure(1, "x" * MAX_RECORD_MESSAGE_CHARS, truncated=True),
     )
 
 

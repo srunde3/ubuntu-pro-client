@@ -40,7 +40,7 @@ def seen(instance, status, reason=""):
                 step="Then it works",
                 status="failed",
                 message="it did not",
-                message_omitted=0,
+                truncated=False,
                 traceback="",
             ),
         )

@@ -106,6 +106,7 @@ def make_campaigns(store, jobs=None, **kwargs):
         features=FakeFeatureReader([]),
         now=kwargs.pop("now", lambda: AT),
         repo_state=lambda root: RepoState(root=str(root)),
+        errors_command="job_errors",
         jobs=jobs if jobs is not None else FakeJobRunner(),
         **kwargs,
     )
@@ -208,6 +209,7 @@ class TestRun:
             features=FakeFeatureReader([]),
             now=lambda: AT,
             repo_state=lambda root: RepoState(root=str(root)),
+            errors_command="job_errors",
         )
 
         with pytest.raises(CampaignError, match="job service"):

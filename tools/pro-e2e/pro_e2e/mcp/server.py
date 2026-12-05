@@ -87,6 +87,10 @@ logger = logging.getLogger(__name__)
 # The test framework every job and campaign in this process uses.
 FRAMEWORK = BehaveFramework()
 
+# How a reader of this server sees a job's errors: named at the end of a
+# cut failure message.
+ERRORS_COMMAND = "job_errors"
+
 # The module each job's process runs as (``pro_e2e/job_process.py``).
 JOB_PROCESS = "pro_e2e.job_process"
 
@@ -301,6 +305,7 @@ def campaign_service() -> CampaignService:
         features=CatalogFeatureReader(FRAMEWORK.catalog),
         now=system_now,
         repo_state=read_repo_state,
+        errors_command=ERRORS_COMMAND,
         max_jobs_ceiling=_service.read_config().max_jobs,
         jobs=campaign_jobs(),
     )
@@ -960,7 +965,7 @@ def await_campaign_events(
             default=MAX_RECORD_MESSAGE_CHARS,
             description=(
                 "Cut each failure's message to this many characters; "
-                "message_omitted counts what was cut."
+                "a cut message is marked truncated."
             ),
         ),
     ] = MAX_RECORD_MESSAGE_CHARS,

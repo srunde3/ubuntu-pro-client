@@ -181,12 +181,12 @@ FAILURE_FIELDS = (
     "step",
     "status",
     "message",
-    "message_omitted",
+    "truncated",
     "traceback",
 )
 
 
-# The text fields of a failure; ``message_omitted`` is a count.
+# The text fields of a failure; ``truncated`` is a flag.
 FAILURE_TEXT_FIELDS = ("instance", "step", "status", "message", "traceback")
 
 
@@ -348,33 +348,41 @@ class InstanceResult:
         }
 
 
-def cut_message(message: str, omitted: int, chars: int) -> tuple[str, int]:
-    """A message cut to at most ``chars``, and the count of characters left
-    out of it, adding to those already left out."""
+def cut_message(message: str, truncated: bool, chars: int) -> tuple[str, bool]:
+    """A message cut to at most ``chars``, and whether it is now cut."""
     if len(message) <= chars:
-        return message, omitted
-    return message[:chars], omitted + len(message) - chars
+        return message, truncated
+    return message[:chars], True
+
+
+def shown_message(
+    message: str, truncated: bool, job_id: str, errors_command: str
+) -> str:
+    """A message as a reader sees it: a cut one ends by naming the command
+    that shows the rest."""
+    if not truncated:
+        return message
+    return "{}… [truncated: {} {} shows the rest]".format(
+        message, errors_command, job_id
+    )
 
 
 @dataclass(frozen=True)
 class Failure:
     """One failing step of an instance, as the job's result gave it, with
-    an excerpt of its message. ``message_omitted`` counts the characters
-    the excerpt left out, 0 when the message is whole."""
+    an excerpt of its message. ``truncated`` says the excerpt is cut."""
 
     instance: str
     step: str
     status: str
     message: str
-    message_omitted: int
+    truncated: bool
     traceback: str
 
     def cut(self, chars: int) -> Failure:
         """This failure with its message cut to at most ``chars``."""
-        message, omitted = cut_message(
-            self.message, self.message_omitted, chars
-        )
-        return replace(self, message=message, message_omitted=omitted)
+        message, truncated = cut_message(self.message, self.truncated, chars)
+        return replace(self, message=message, truncated=truncated)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -382,7 +390,7 @@ class Failure:
             "step": self.step,
             "status": self.status,
             "message": self.message,
-            "message_omitted": self.message_omitted,
+            "truncated": self.truncated,
             "traceback": self.traceback,
         }
 
@@ -718,11 +726,8 @@ def _parse_finished(body: dict[str, Any]) -> FinishedRecord:
         failure = require_fields(raw, FAILURE_FIELDS, "failure")
         if not all(isinstance(failure[f], str) for f in FAILURE_TEXT_FIELDS):
             raise CampaignError("failure text fields must be strings")
-        omitted = failure["message_omitted"]
-        if isinstance(omitted, bool) or not isinstance(omitted, int):
-            raise CampaignError(
-                "failure field 'message_omitted' must be an int"
-            )
+        if not isinstance(failure["truncated"], bool):
+            raise CampaignError("failure field 'truncated' must be a bool")
         parsed.append(Failure(**failure))
     instances = body["instances"]
     if not isinstance(instances, list):

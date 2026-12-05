@@ -95,7 +95,7 @@ FAILED = JobResult(
             step="Then it works",
             status="failed",
             message="it did not",
-            message_omitted=0,
+            truncated=False,
             traceback=TRACEBACK,
         )
     ],
@@ -135,11 +135,11 @@ RESULT_BYTES = {
         "    {\n"
         '      "instance": "features/a.feature:12",\n'
         '      "message": "it did not",\n'
-        '      "message_omitted": 0,\n'
         '      "status": "failed",\n'
         '      "step": "Then it works",\n'
         '      "traceback": "Traceback (most recent call last):'
-        '\\n  File \\"steps.py\\", line 7"\n'
+        '\\n  File \\"steps.py\\", line 7",\n'
+        '      "truncated": false\n'
         "    }\n"
         "  ],\n"
         '  "finished_at": "T1",\n'
