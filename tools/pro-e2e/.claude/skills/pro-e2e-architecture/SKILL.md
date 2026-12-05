@@ -48,7 +48,7 @@ Small collaborators are passed as plain callables, not ports: the clock (`now_ut
 | How a result is shown to a caller or written for a reviewer | the part's views |
 | A new kind of external interaction | a `Protocol` in `ports.py`, an adapter in `adapters.py`, and a fake for tests |
 | What a tool or command does | the service method |
-| A new MCP tool | a handler in `mcp/server.py` registered with the local `@tool`, plus the README and the agent skills |
+| A new MCP tool | a handler in `mcp/server.py` registered with the local `@tool`, plus the README. Its description is the only agent documentation (DEC-50) |
 | A new CLI command | a handler in `cli.py` under its noun group (`job`, `campaign`, `feature`, `scenario`, `dimension`, `config`), over the same service method as its MCP tool, with the same name |
 | A new setting for jobs | `jobs/domain/config.py`, set with `pro-e2e config`, and the README's configuration section. Never an env var: a job must not depend on who starts it |
 | A new server env var | `mcp/settings.py` (`Settings` and its parser) and the README's environment section |
@@ -108,7 +108,7 @@ Copies must agree on the concept. A field, enum value or term that means the sam
 - Code should explain itself. Keep comments short. If behaviour needs a long comment to be understood, raise it with the user.
 - Code comments and docstrings describe the current behaviour only, never history.
 - `README.md` is the source of truth for the tool surface, env vars and defaults. Update it in the same commit as the change.
-- When a tool's name, parameters or behaviour changes, update `.github/skills/feature-test-runs/` and `.github/skills/run-sru-test-suite/` in the same commit.
+- When a tool's name, parameters or behaviour changes, update its MCP description in the same commit.
 
 ## Tests
 
