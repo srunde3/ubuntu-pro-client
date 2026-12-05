@@ -6,7 +6,7 @@ argument-hint: 'Describe the SRU verification run'
 
 # Run SRU Test Suite
 
-The `behave` MCP server's campaign tools schedule, run, classify and record
+The `pro-e2e` MCP server's campaign tools schedule, run, classify and record
 every job. Do not loop `run_job` yourself. You decide what the server
 does not: what is in scope (agreed with the user), whether a failure is real
 or flaky and deserves another attempt, and whether the run is worth

@@ -57,7 +57,7 @@ Every command takes `--repo-root DIR`, the `ubuntu-pro-client` checkout
 whose feature files and state it uses. It defaults to
 `$UBUNTU_PRO_CLIENT_REPO`. The state directory is
 `<repo-root>/.pro-e2e/`, or `$PRO_E2E_STATE_DIR` when it is set. That
-is the `behave` MCP server's own state directory when `--repo-root` is the
+is the `pro-e2e` MCP server's own state directory when `--repo-root` is the
 checkout the server serves, or when both share `PRO_E2E_STATE_DIR`.
 `--campaign-id ID` names a campaign there.
 

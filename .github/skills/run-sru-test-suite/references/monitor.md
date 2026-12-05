@@ -1,7 +1,7 @@
 # Monitor campaign `<CAMPAIGN_ID>`
 
 You do not start, retry or stop anything; you watch, triage, and report.
-Use the `behave` MCP tools; each tool's description says how to call it.
+Use the `pro-e2e` MCP tools; each tool's description says how to call it.
 
 ## Loop
 
