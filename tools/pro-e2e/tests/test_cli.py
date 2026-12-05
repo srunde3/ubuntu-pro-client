@@ -14,8 +14,9 @@ from pro_e2e.campaign.domain.records import (
     Unit,
 )
 from pro_e2e.cli import main
-from pro_e2e.jobs.adapters import FileConfigStore
+from pro_e2e.jobs.adapters import FileConfigStore, LocalJobResultStore
 from pro_e2e.jobs.domain.config import CheckoutConfig
+from pro_e2e.jobs.messages import JobRequest
 
 pytestmark = pytest.mark.integration
 
@@ -24,6 +25,9 @@ UNIT_A_NOBLE = ["features/a.feature", "A", "noble", "lxd-vm"]
 UNIT_B_JAMMY = ["features/b.feature", "B", "jammy", "lxd-container"]
 AT = "2026-10-06T00:00:00Z"
 TOKEN = "C1token"
+JOB_ID = "job-under-test"
+# Why a campaign whose records hold a JSON list cannot be read.
+UNREADABLE_RECORDS = "records line 1: each record must be a JSON object"
 
 FEATURE_A = """Feature: A feature
 
@@ -823,6 +827,22 @@ class TestJobs:
 
         assert "Unknown job_id" in error
 
+    def test_a_job_whose_result_cannot_be_read_is_listed_as_such(
+        self, command, tmp_path
+    ):
+        jobs = tmp_path / "state" / "jobs"
+        LocalJobResultStore(jobs).write_request(
+            JOB_ID, JobRequest(job_id=JOB_ID, machine_type="lxd-container")
+        )
+        (jobs / JOB_ID / "result.json").write_text("[]")
+
+        listed = command("job", "list")
+
+        assert [
+            (row["job_id"], row["state"], row["error"])
+            for row in listed["jobs"]
+        ] == [(JOB_ID, "unreadable", "result: not a JSON object")]
+
 
 class TestCampaignCommands:
     """run, pause, retry and list, on a checkout that starts no jobs."""
@@ -839,6 +859,47 @@ class TestCampaignCommands:
         listed = command("campaign", "list")
 
         assert [c["campaign_id"] for c in listed["campaigns"]] == [created]
+
+    @pytest.fixture
+    def unreadable(self, created, tmp_path):
+        records = tmp_path / "state" / "campaigns" / created / "records.jsonl"
+        records.write_text("[]\n")
+        return created
+
+    def test_list_shows_an_unreadable_campaign_and_why(
+        self, command, unreadable
+    ):
+        listed = command("campaign", "list")
+
+        assert listed["campaigns"] == [
+            {
+                "campaign_id": unreadable,
+                "state": "unreadable",
+                "error": UNREADABLE_RECORDS,
+            }
+        ]
+
+    def test_an_unreadable_campaign_fails_no_other_command(
+        self, command, unreadable, caplog
+    ):
+        listed = command("job", "list")
+
+        assert listed["jobs"] == []
+        assert caplog.messages == [
+            f"reconcile skipped a campaign: campaign '{unreadable}' cannot be"
+            f" read: {UNREADABLE_RECORDS}"
+        ]
+
+    def test_a_read_of_an_unreadable_campaign_is_an_error(
+        self, command, unreadable
+    ):
+        error = command(
+            "campaign", "status", "--campaign-id", unreadable, expect=2
+        )
+
+        assert error.startswith(
+            f"campaign '{unreadable}' cannot be read: {UNREADABLE_RECORDS}"
+        )
 
     def test_run_sets_the_intent_and_reports_a_refusal(self, command, created):
         ran = command("campaign", "run", "--campaign-id", created)

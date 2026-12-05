@@ -232,6 +232,7 @@ BRIEF_ROW_KEYS = [
     "job_id",
     "state",
     "interruption",
+    "error",
     "feature",
     "scenario",
     "release",

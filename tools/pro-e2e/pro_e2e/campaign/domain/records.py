@@ -128,6 +128,11 @@ class CampaignState(StringEnum):
     PAUSED = "paused"
 
 
+# What a listing says of a campaign whose files cannot be read, in place of
+# a CampaignState: no records can be replayed to name one.
+UNREADABLE = "unreadable"
+
+
 # Outcomes worth another look. A unit in one of these is only ever re-run
 # when someone asks.
 PROBLEM_OUTCOMES = (Outcome.FAILED, Outcome.SKIPPED, Outcome.ERROR)

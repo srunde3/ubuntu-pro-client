@@ -39,6 +39,7 @@ flowchart LR
 | intent | What a caller last asked a campaign to do: run, or hold. |
 | progress | How much work a campaign has left, read off its units. |
 | record | One fact written to a campaign's log. |
+| unreadable | Stored, but impossible to read: a feature file the parser rejects, a job file, or a campaign's files. Shown where it is, with `error` saying why. |
 | reconcile | One pass that brings jobs and campaigns up to date from their files. |
 | state directory | Where one server keeps every job, campaign and lane, `.pro-e2e/` by default. |
 
@@ -88,7 +89,7 @@ stateDiagram-v2
   interrupted --> [*]
 ```
 
-A job's state is read off its files and its lock, so any process can read it. A killed job is interrupted with reason `killed`, and a job whose process died is interrupted with reason `died`. An interrupted job established nothing, and it is never an error. A job that could not start finishes, with the reason.
+A job's state is read off its files and its lock, so any process can read it. A job one of whose files is there but cannot be read is `unreadable`, whatever the rest say, because its state cannot be told; its `error` names the file and why. A killed job is interrupted with reason `killed`, and a job whose process died is interrupted with reason `died`. An interrupted job established nothing, and it is never an error. A job that could not start finishes, with the reason.
 
 ## A unit's state comes from its attempts
 

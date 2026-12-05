@@ -25,8 +25,12 @@ MAX_RECORD_MESSAGE_CHARS = 2000
 JOB_INTERRUPTED = "interrupted"
 
 
+# A job one of whose files cannot be read: its ``error`` says why.
+JOB_UNREADABLE = "unreadable"
+
+
 # The states of a job that has ended.
-JOB_ENDED = (JOB_FINISHED, JOB_INTERRUPTED)
+JOB_ENDED = (JOB_FINISHED, JOB_INTERRUPTED, JOB_UNREADABLE)
 
 
 # Why an attempt is interrupted: its job was killed, or its process died.
@@ -41,7 +45,7 @@ class JobStatus:
 
     ``outcome``, ``reason``, ``instances`` and ``failures`` are the result a
     finished job decided; ``interruption`` says why an interrupted one has
-    none.
+    none, and ``error`` why an unreadable one cannot be read.
     """
 
     state: str
@@ -50,6 +54,7 @@ class JobStatus:
     outcome: str | None = None
     reason: str = ""
     interruption: str = ""
+    error: str = ""
     instances: tuple[InstanceResult, ...] = ()
     failures: tuple[Failure, ...] = ()
 
@@ -65,9 +70,19 @@ def classify_result(
 
     A job that was killed, or whose process died, established nothing, so
     its attempt is interrupted and the unit may be queued again. A finished
-    job's attempt takes the result the job decided. Never raises: a
-    scheduler has nobody to raise at.
+    job's attempt takes the result the job decided. A job whose files
+    cannot be read decided nothing the campaign can use, so its attempt is
+    an ``error`` naming why. Never raises: a scheduler has nobody to raise
+    at.
     """
+    if status.state == JOB_UNREADABLE:
+        return FinishedRecord(
+            unit=unit,
+            job_id=status.job_id,
+            outcome=Outcome.ERROR,
+            at=at,
+            reason="the job cannot be read: {}".format(status.error),
+        )
     if status.state == JOB_INTERRUPTED:
         return InterruptedRecord(
             unit=unit,

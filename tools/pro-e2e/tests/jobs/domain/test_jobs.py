@@ -56,7 +56,7 @@ def test_every_combination_has_an_expected_state():
 
 
 def test_every_state_is_reached():
-    assert set(JOB_STATE.values()) == set(JobState)
+    assert set(JOB_STATE.values()) | {JobState.UNREADABLE} == set(JobState)
 
 
 @pytest.mark.parametrize(
@@ -70,6 +70,19 @@ def test_job_state(result, launched, lock_held, expected):
     )
 
     assert state == expected
+
+
+# A file that cannot be read hides what the job did, whatever the rest say.
+@pytest.mark.parametrize("result, launched, lock_held", JOB_STATE, ids=str)
+def test_an_unreadable_file_decides(result, launched, lock_held):
+    state = job_state(
+        result=RESULTS[result],
+        launched=launched,
+        lock_held=lock_held,
+        unreadable=True,
+    )
+
+    assert state == JobState.UNREADABLE
 
 
 # Why an interrupted job has no outcome: a kill leaves a result saying so,

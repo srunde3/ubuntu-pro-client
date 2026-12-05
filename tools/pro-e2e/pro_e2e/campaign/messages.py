@@ -135,10 +135,19 @@ class CampaignListing(CampaignSummary):
     scope_size: ScopeSize = ScopeSize()
 
 
+class UnreadableCampaign(BaseModel):
+    """A ``list_campaigns`` row for a campaign whose files cannot be read:
+    ``state`` is ``unreadable``, and ``error`` says which file and why."""
+
+    campaign_id: str = ""
+    state: str = ""
+    error: str = ""
+
+
 class ListCampaignsResponse(BaseModel):
     """Every stored campaign, oldest id first."""
 
-    campaigns: list[CampaignListing] = []
+    campaigns: list[CampaignListing | UnreadableCampaign] = []
 
 
 class CampaignStatusResponse(CampaignListing):

@@ -65,9 +65,15 @@ Unit states: `unattempted`, `in_flight`, `passed`, `failed`, `skipped`,
 Campaign states: `created`, `running`, `finishing`, `complete`, `pausing`,
 `paused`. Each response that reports a campaign carries its `state`, its
 `intent` (`never_run`, `run` or `hold`) and its `progress` (`untouched`,
-`open`, `finishing` or `settled`).
+`open`, `finishing` or `settled`). A campaign whose files cannot be read
+is listed as `unreadable`, with an `error` saying why; every other command on
+it fails with that error.
 
-Job states: `queued`, `running`, `finished`, `interrupted`.
+Job states: `queued`, `running`, `finished`, `interrupted`, `unreadable`. An
+unreadable job's `error` says which of its files cannot be read, and why.
+
+A command never fails because some other campaign or job cannot be read:
+the reconcile after it skips that record and prints a one-line warning.
 
 Install sources: `local`, `archive`, `daily`, `staging`, `stable`,
 `proposed`.

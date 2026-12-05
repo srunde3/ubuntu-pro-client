@@ -20,6 +20,7 @@ from pro_e2e.jobs.domain.config import CheckoutConfig
 from pro_e2e.jobs.domain.pools import Pool
 from pro_e2e.jobs.domain.results import start_failure
 from pro_e2e.jobs.messages import JobRecord, JobResult, Outcome
+from pro_e2e.jobs.ports import UnreadableJobFileError
 from tests.conftest import job_file, make_repo_with_feature
 
 JOB_PROCESS = "pro_e2e.job_process"
@@ -31,17 +32,80 @@ def _store(tmp_path):
     return LocalJobResultStoreFactory().bind(tmp_path)
 
 
-def test_read_record_missing_or_invalid(tmp_path):
-    store = _store(tmp_path)
-    assert store.read_record("missing") == JobRecord()
+# Each file a job keeps, with the reader for it and the name its errors
+# give it.
+JOB_FILES = {
+    "request.json": ("read_request", "request"),
+    "job.json": ("read_record", "launch record"),
+    "result.json": ("read_result", "result"),
+}
 
-    (job_file(tmp_path, "bad", "job.json")).write_text(
-        "not json", encoding="utf-8"
-    )
-    assert store.read_record("bad") == JobRecord()
 
-    (job_file(tmp_path, "list", "job.json")).write_text("[]", encoding="utf-8")
-    assert store.read_record("list") == JobRecord()
+@pytest.mark.parametrize("name, reader", JOB_FILES.items(), ids=str)
+def test_a_missing_file_reads_as_none(tmp_path, name, reader):
+    method, _ = reader
+
+    read = getattr(_store(tmp_path), method)("jobx")
+
+    assert read is None
+
+
+@pytest.mark.parametrize("name, reader", JOB_FILES.items(), ids=str)
+def test_an_unreadable_file_is_named(tmp_path, name, reader):
+    method, shown_as = reader
+    job_file(tmp_path, "jobx", name).write_text("[]", encoding="utf-8")
+
+    with pytest.raises(UnreadableJobFileError) as raised:
+        getattr(_store(tmp_path), method)("jobx")
+
+    assert raised.value.error == shown_as + ": not a JSON object"
+
+
+# A failure as an older pro-e2e wrote it: one message field, under another
+# name, and none of the fields a failure has now.
+OLD_SHAPE_RESULT = (
+    '{"finished_at": "T1", "returncode": 1, "killed": false, '
+    '"outcome": "failed", "reason": "", "instances": [], "failures": '
+    '[{"instance": "f:1", "step": "s", "status": "failed", '
+    '"error_message": "boom"}]}'
+)
+
+# Why each kind of unreadable result cannot be read.
+UNREADABLE_RESULTS = {
+    "not-json": (b"not json", "result: not JSON: Expecting value at line 1"),
+    "not-utf8": (b"\xff\xfe", "result: not UTF-8 text"),
+    "breaks-its-rules": (
+        b'{"killed": true, "outcome": "passed"}',
+        "result: Value error, a result has an outcome exactly when not "
+        "killed",
+    ),
+    "old-shape": (
+        OLD_SHAPE_RESULT.encode(),
+        "result: failures.0.message: Field required (and 2 more)",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "content, expected", UNREADABLE_RESULTS.values(), ids=UNREADABLE_RESULTS
+)
+def test_an_unreadable_result_says_why(tmp_path, content, expected):
+    job_file(tmp_path, "jobx", "result.json").write_bytes(content)
+
+    with pytest.raises(UnreadableJobFileError) as raised:
+        _store(tmp_path).read_result("jobx")
+
+    assert raised.value.error == expected
+
+
+def test_an_unreadable_result_is_never_overwritten(tmp_path):
+    result = job_file(tmp_path, "jobx", "result.json")
+    result.write_text(OLD_SHAPE_RESULT, encoding="utf-8")
+
+    with pytest.raises(UnreadableJobFileError):
+        _store(tmp_path).write_result("jobx", start_failure("T2", "late"))
+
+    assert result.read_text(encoding="utf-8") == OLD_SHAPE_RESULT
 
 
 def test_write_and_read_record_roundtrip(tmp_path):
@@ -121,19 +185,6 @@ def test_the_first_result_written_wins(tmp_path):
 
     assert kept == first
     assert store.read_result("jobx") == first
-
-
-def test_no_result_reads_as_none(tmp_path):
-    assert _store(tmp_path).read_result("jobx") is None
-
-
-def test_a_result_that_breaks_its_rules_reads_as_none(tmp_path):
-    # A killed result never has an outcome; one that does is not a result.
-    job_file(tmp_path, "jobx", "result.json").write_text(
-        '{"killed": true, "outcome": "passed"}', encoding="utf-8"
-    )
-
-    assert _store(tmp_path).read_result("jobx") is None
 
 
 def test_an_interrupted_write_leaves_no_partial_file(tmp_path, monkeypatch):

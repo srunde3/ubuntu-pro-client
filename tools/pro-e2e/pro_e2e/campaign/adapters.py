@@ -43,6 +43,7 @@ from pro_e2e.campaign.ports import (
     CampaignExistsError,
     CampaignNotFoundError,
     QueueRefused,
+    UnreadableCampaignError,
 )
 from pro_e2e.jobs.domain import layout
 from pro_e2e.jobs.domain.catalog import Catalog
@@ -136,17 +137,25 @@ def _append_log(
 
 
 def _replay_campaign(paths: layout.CampaignPaths) -> list[Record]:
+    """Every record of the campaign at ``paths``. A file that cannot be
+    read raises UnreadableCampaignError, naming the file but not its
+    path."""
+    campaign_id = paths.campaign_dir.name
     try:
         document = json.loads(paths.campaign.read_text())
         header = parse_record(document["campaign"])
         units = [parse_unit(raw) for raw in document["units"]]
-    except (ValueError, KeyError, TypeError) as error:
-        raise CampaignError(
-            "invalid campaign record in {}: {}".format(paths.campaign, error)
+    except KeyError as error:
+        raise UnreadableCampaignError(
+            campaign_id, "campaign file: missing {}".format(error)
+        ) from error
+    except (OSError, ValueError, TypeError) as error:
+        raise UnreadableCampaignError(
+            campaign_id, "campaign file: {}".format(_why(error))
         ) from error
     if not isinstance(header, CampaignRecord):
-        raise CampaignError(
-            "{} does not start with a campaign header".format(paths.campaign)
+        raise UnreadableCampaignError(
+            campaign_id, "campaign file: does not start with a campaign header"
         )
     records: list[Record] = [
         header,
@@ -154,7 +163,12 @@ def _replay_campaign(paths: layout.CampaignPaths) -> list[Record]:
     ]
     if not paths.records.is_file():
         return records
-    text = paths.records.read_text()
+    try:
+        text = paths.records.read_text()
+    except (OSError, ValueError) as error:
+        raise UnreadableCampaignError(
+            campaign_id, "records: {}".format(_why(error))
+        ) from error
     lines = text.split("\n")
     # Whatever follows the last newline is a torn append, never a record.
     for number, line in enumerate(lines[:-1], 1):
@@ -162,13 +176,23 @@ def _replay_campaign(paths: layout.CampaignPaths) -> list[Record]:
             continue
         try:
             records.append(parse_record(json.loads(line)))
-        except ValueError as error:
-            raise CampaignError(
-                "invalid campaign record in {} on line {}: {}".format(
-                    paths.records, number, error
-                )
+        except (ValueError, KeyError, TypeError) as error:
+            raise UnreadableCampaignError(
+                campaign_id,
+                "records line {}: {}".format(number, _why(error)),
             ) from error
     return records
+
+
+def _why(error: Exception) -> str:
+    """Why a campaign file cannot be read, without its path."""
+    if isinstance(error, json.JSONDecodeError):
+        return "not JSON: {} at line {}".format(error.msg, error.lineno)
+    if isinstance(error, UnicodeDecodeError):
+        return "not UTF-8 text"
+    if isinstance(error, OSError):
+        return str(error.strerror)
+    return str(error)
 
 
 class _Changes:
@@ -378,6 +402,7 @@ def job_status(response: Any) -> JobStatus:
         outcome=None if outcome is None else _value(outcome),
         reason=getattr(response, "reason", "") or "",
         interruption="" if interruption is None else _value(interruption),
+        error=getattr(response, "error", "") or "",
         instances=tuple(
             InstanceResult(
                 id=instance.id,

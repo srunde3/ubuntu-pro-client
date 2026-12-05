@@ -24,6 +24,7 @@ from pro_e2e.jobs.messages import (
     InstanceSummary,
     JobRecord,
     JobRequest,
+    JobRow,
     JobState,
     Outcome,
     RepoState,
@@ -972,6 +973,11 @@ FAILURE = Failure(
 )
 
 
+# A result.json no reader can parse, and why.
+UNREADABLE_RESULT = "not json"
+UNREADABLE_RESULT_ERROR = "result: not JSON: Expecting value at line 1"
+
+
 def arrange(tmp_path, state):
     """A job in ``state``, and the launcher that knows of it."""
     launched(tmp_path, launch=state != JobState.QUEUED)
@@ -980,6 +986,8 @@ def arrange(tmp_path, state):
         launcher.running.add(JOB_ID)
     elif state == JobState.FINISHED:
         launcher.finish(JOB_ID)
+    elif state == JobState.UNREADABLE:
+        job_file(tmp_path, JOB_ID, "result.json").write_text(UNREADABLE_RESULT)
     job_file(tmp_path, JOB_ID, "stdout.log").write_text("line1\nline2\n")
     return launcher
 
@@ -990,6 +998,7 @@ STATUS_OF = {
     JobState.RUNNING: ("running", None),
     JobState.FINISHED: ("finished", Outcome.PASSED),
     JobState.INTERRUPTED: ("interrupted", None),
+    JobState.UNREADABLE: ("unreadable", None),
 }
 
 
@@ -1051,6 +1060,7 @@ def test_a_brief_row_shows_what_did_not_pass_without_tracebacks(tmp_path):
         "job_id": JOB_ID,
         "state": "finished",
         "interruption": None,
+        "error": "",
         "feature": "features/cli/attach.feature",
         "scenario": UNIT_SCENARIO,
         "release": "jammy",
@@ -1075,6 +1085,82 @@ def test_a_brief_row_shows_what_did_not_pass_without_tracebacks(tmp_path):
             ).model_dump(mode="json")
         ],
     }
+
+
+def test_an_unreadable_result_keeps_the_unit_and_says_why(tmp_path):
+    service = job_service(tmp_path, arrange(tmp_path, JobState.UNREADABLE))
+
+    row = service.job_status(JOB_ID)
+
+    assert row.model_dump(mode="json") == {
+        "job_id": JOB_ID,
+        "state": "unreadable",
+        "interruption": None,
+        "error": UNREADABLE_RESULT_ERROR,
+        "feature": "features/cli/attach.feature",
+        "scenario": UNIT_SCENARIO,
+        "release": "jammy",
+        "machine_type": "lxd-container",
+        "outcome": None,
+        "reason": "",
+        "campaign_id": "",
+        "queue_position": None,
+        "finished_at": None,
+        "instances": [],
+        "failures": [],
+    }
+
+
+def test_a_job_whose_request_cannot_be_read_is_listed_by_id(tmp_path):
+    job_file(tmp_path, JOB_ID, "request.json").write_text("[]")
+    service = job_service(tmp_path, FakeJobLauncher(tmp_path))
+
+    listing = service.list_jobs(job_ids=[JOB_ID])
+
+    assert listing.jobs == [
+        JobRow(
+            job_id=JOB_ID,
+            state=JobState.UNREADABLE,
+            error="request: not a JSON object",
+        )
+    ]
+
+
+def test_a_unit_filter_leaves_out_a_job_whose_request_cannot_be_read(
+    tmp_path,
+):
+    launched(tmp_path, job_id=OTHER_JOB_ID)
+    job_file(tmp_path, JOB_ID, "request.json").write_text("[]")
+    service = job_service(tmp_path, FakeJobLauncher(tmp_path))
+
+    listing = service.list_jobs(release="jammy")
+
+    assert [row.job_id for row in listing.jobs] == [OTHER_JOB_ID]
+
+
+def test_the_state_filter_finds_unreadable_jobs(tmp_path):
+    launcher = arrange(tmp_path, JobState.UNREADABLE)
+    launched(tmp_path, job_id=OTHER_JOB_ID)
+    launcher.finish(OTHER_JOB_ID)
+    service = job_service(tmp_path, launcher)
+
+    listing = service.list_jobs(state="unreadable")
+
+    assert [row.job_id for row in listing.jobs] == [JOB_ID]
+
+
+def test_reconcile_skips_a_queued_job_it_cannot_read(tmp_path, caplog):
+    job_file(tmp_path, JOB_ID, "request.json").write_text("[]")
+    launched(tmp_path, job_id=OTHER_JOB_ID, launch=False)
+    launcher = FakeJobLauncher(tmp_path)
+    service = job_service(tmp_path, launcher)
+
+    service.reconcile()
+
+    assert [call["job_id"] for call in launcher.calls] == [OTHER_JOB_ID]
+    assert caplog.messages == [
+        f"job {JOB_ID} cannot be read: request: not a JSON object"
+    ]
 
 
 def test_a_full_row_adds_everything_the_job_s_files_hold(tmp_path):
@@ -1219,6 +1305,7 @@ KILL_OF = {
     JobState.RUNNING: (True, "Kill sent"),
     JobState.FINISHED: (False, "already finished"),
     JobState.INTERRUPTED: (False, "already been interrupted"),
+    JobState.UNREADABLE: (False, "already ended"),
 }
 
 

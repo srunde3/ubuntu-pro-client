@@ -177,6 +177,37 @@ async def test_list_campaigns_reports_created_campaigns(repo):
 
 
 @pytest.mark.asyncio
+async def test_list_campaigns_shows_an_unreadable_campaign(repo, tmp_path):
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool("create_campaign", {"campaign_id": "111"})
+        records = tmp_path / "state" / "campaigns" / "111" / "records.jsonl"
+        records.write_text("[]\n")
+        result = await client.call_tool("list_campaigns", {})
+
+    assert result_json(result)["campaigns"] == [
+        {
+            "campaign_id": "111",
+            "state": "unreadable",
+            "error": "records line 1: each record must be a JSON object",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_read_of_an_unreadable_campaign_is_an_error(repo, tmp_path):
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool("create_campaign", {"campaign_id": "111"})
+        records = tmp_path / "state" / "campaigns" / "111" / "records.jsonl"
+        records.write_text("[]\n")
+        result = await client.call_tool(
+            "campaign_status", {"campaign_id": "111"}
+        )
+
+    assert result.isError
+    assert str(tmp_path) not in result_error_text(result)
+
+
+@pytest.mark.asyncio
 async def test_list_campaigns_is_empty_before_any_exist(repo):
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool("list_campaigns", {})

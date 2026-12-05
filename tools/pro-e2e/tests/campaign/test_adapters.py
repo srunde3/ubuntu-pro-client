@@ -40,6 +40,7 @@ from pro_e2e.campaign.ports import (
     CampaignExistsError,
     CampaignNotFoundError,
     QueueRefused,
+    UnreadableCampaignError,
 )
 from pro_e2e.campaign.service import CampaignService
 from pro_e2e.jobs.domain import catalog
@@ -121,6 +122,30 @@ def stored(tmp_path, campaign_id=CAMPAIGN):
         campaign_dir / "campaign.json",
         campaign_dir / "records.jsonl",
     )
+
+
+# A finished record as an older pro-e2e wrote it: its failure has one
+# message field, under another name.
+OLD_SHAPE_FINISHED = {
+    "type": "finished",
+    "feature": UNIT_A.feature,
+    "scenario": UNIT_A.scenario,
+    "release": UNIT_A.release,
+    "machine_type": UNIT_A.machine_type,
+    "job_id": "job1",
+    "outcome": "failed",
+    "at": AT,
+    "reason": "",
+    "instances": [],
+    "failures": [
+        {
+            "instance": "features/a.feature:9",
+            "step": "Then it works",
+            "status": "failed",
+            "error_message": "it did not",
+        }
+    ],
+}
 
 
 def write_record(tmp_path, campaign_header, units=()):
@@ -233,7 +258,7 @@ class TestJsonlCampaignStore:
         with pytest.raises(CampaignNotFoundError):
             JsonlCampaignStore(tmp_path).append("nope", plans(UNIT_A))
 
-    def test_a_corrupt_line_names_the_file_and_line(self, tmp_path):
+    def test_a_corrupt_line_is_named_by_its_number(self, tmp_path):
         store = JsonlCampaignStore(tmp_path)
         store.create(CAMPAIGN, header(), plans(UNIT_A))
         store.append(CAMPAIGN, [started(UNIT_A, "job1")])
@@ -241,11 +266,28 @@ class TestJsonlCampaignStore:
         with log.open("a") as stream:
             stream.write('{"type": "plan"}\n')
 
-        with pytest.raises(CampaignError) as error:
+        with pytest.raises(UnreadableCampaignError) as raised:
             store.read_records(CAMPAIGN)
 
-        assert "records.jsonl" in str(error.value)
-        assert "line 2" in str(error.value)
+        assert (raised.value.campaign_id, raised.value.error) == (
+            CAMPAIGN,
+            "records line 2: plan is missing fields: at, feature, "
+            "machine_type, release, scenario",
+        )
+
+    def test_an_old_shape_failure_is_unreadable(self, tmp_path):
+        store = JsonlCampaignStore(tmp_path)
+        store.create(CAMPAIGN, header(), plans(UNIT_A))
+        _, log = stored(tmp_path)
+        log.write_text(json.dumps(OLD_SHAPE_FINISHED) + "\n")
+
+        with pytest.raises(UnreadableCampaignError) as raised:
+            store.read_records(CAMPAIGN)
+
+        assert raised.value.error == (
+            "records line 1: failure is missing fields: message, "
+            "traceback, truncated"
+        )
 
     def test_list_ids_is_sorted_and_needs_a_record(self, tmp_path):
         store = JsonlCampaignStore(tmp_path)
@@ -286,13 +328,27 @@ class TestJsonlCampaignStore:
 
         assert "max_jobs" in str(error.value)
 
-    def test_an_unreadable_record_names_its_file(self, tmp_path):
+    def test_an_unreadable_campaign_file_is_named(self, tmp_path):
         record, _ = stored(tmp_path)
         record.parent.mkdir(parents=True)
         record.write_text("not json")
 
-        with pytest.raises(CampaignError, match="campaign.json"):
+        with pytest.raises(UnreadableCampaignError) as raised:
             JsonlCampaignStore(tmp_path).read_records(CAMPAIGN)
+
+        assert raised.value.error == (
+            "campaign file: not JSON: Expecting value at line 1"
+        )
+
+    def test_a_campaign_file_without_units_is_unreadable(self, tmp_path):
+        record, _ = stored(tmp_path)
+        record.parent.mkdir(parents=True)
+        record.write_text(json.dumps({"campaign": _stored_header()}))
+
+        with pytest.raises(UnreadableCampaignError) as raised:
+            JsonlCampaignStore(tmp_path).read_records(CAMPAIGN)
+
+        assert raised.value.error == "campaign file: missing 'units'"
 
     def test_the_header_round_trips_both_fields(self, tmp_path):
         store = JsonlCampaignStore(tmp_path)
@@ -699,6 +755,22 @@ class TestServiceJobRunner:
 
         assert refused.value.pool == Pool.LXD
         assert recorded == []
+
+    def test_an_unreadable_job_reads_as_unreadable(self, tmp_path):
+        launcher = FakeJobLauncher(tmp_path)
+        runner, repo_root = self.job_runner(tmp_path, launcher)
+        job_id = self.queue(runner, repo_root)
+        launcher.crash(job_id)
+        (tmp_path / job_id / "result.json").write_text("[]")
+
+        status = runner.poll(job_id)
+
+        assert status == JobStatus(
+            state="unreadable",
+            job_id=job_id,
+            started_at=AT,
+            error="result: not a JSON object",
+        )
 
     def test_a_running_job_reads_as_running(self, tmp_path):
         launcher = FakeJobLauncher(tmp_path)

@@ -195,8 +195,12 @@ The tool fails loudly instead of guessing:
 - A filter on `status`, `units`, `history` or `retry` naming a feature,
   scenario, release or machine type that no unit of the campaign has, or a
   state that does not exist, is rejected, listing the values it could be.
-- A record whose outcome, intent, cause or type is not a known value is
-  rejected when the campaign is read.
+- A record whose outcome, intent, cause or type is not a known value, or
+  that lacks a field or has one it should not, makes the campaign
+  unreadable. `list_campaigns` lists it with `state` `unreadable` and an
+  `error` naming the file (`campaign file`, or `records line N`) and why;
+  every other command on it is refused with that error, and reconcile skips
+  it with a warning. There is no reader for an older shape.
 - A record a campaign could not have written, such as an attempt on a
   campaign that never ran, is reported as inconsistent rather than read.
 
@@ -217,8 +221,10 @@ campaign runs.
 
 A finished job whose status the campaign cannot read is recorded as
 `error`, with a reason starting "the campaign could not read the job's
-status", and reconcile goes on rather than stopping the campaign. That is a
-fault in the tool, never in the product.
+status", and reconcile goes on rather than stopping the campaign. A job
+whose files cannot be read is recorded the same way, with a reason starting
+"the job cannot be read" and naming the file. Either is a fault in the
+tool, never in the product.
 
 ## MCP tools
 

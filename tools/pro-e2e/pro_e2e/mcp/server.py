@@ -527,9 +527,10 @@ def run_job(
         "then ended, newest first. A finished row has its outcome and "
         "reason, the instances that did not pass, and each failing step's "
         "message; an interrupted job has no outcome, and interruption says "
-        "killed or died. full adds tracebacks, every instance and what the "
-        "job ran with. pools explains a queued job's wait. Next: job_errors"
-        " for the log around a failure."
+        "killed or died. An unreadable job's files cannot be read: error "
+        "says which and why, and its log still reads. full adds tracebacks,"
+        " every instance and what the job ran with. pools explains a queued"
+        " job's wait. Next: job_errors for the log around a failure."
     )
 )
 def list_jobs(
@@ -555,7 +556,7 @@ def list_jobs(
         Field(
             default="",
             description="Only jobs in this state: queued, running, "
-            "finished or interrupted.",
+            "finished, interrupted or unreadable.",
         ),
     ] = "",
     limit: Annotated[
@@ -752,7 +753,8 @@ def create_campaign(
 @tool(
     description=(
         "Every stored campaign with its counts by unit state: where to find"
-        " a campaign id, or what work is outstanding."
+        " a campaign id, or what work is outstanding. A campaign whose "
+        "files cannot be read has state unreadable, and error says why."
     )
 )
 def list_campaigns() -> ListCampaignsResponse:

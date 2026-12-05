@@ -125,6 +125,8 @@ class JobState(str, Enum):
     FINISHED = "finished"
     # The job ended without a result: it was killed, or its process died.
     INTERRUPTED = "interrupted"
+    # Its request, launch record or result is there but cannot be read.
+    UNREADABLE = "unreadable"
 
 
 class Interruption(str, Enum):
@@ -334,12 +336,15 @@ class RunJobResponse(BaseModel):
 class _JobFields(BaseModel):
     """What every job row says: the unit a job ran, where it stands, and
     what it established. ``outcome`` is None until the job finishes, and for
-    an interrupted job, whose ``interruption`` says why. ``queue_position``
-    is set for a queued job only; 1 is next in its pool."""
+    an interrupted job, whose ``interruption`` says why. ``error`` says which
+    of an unreadable job's files cannot be read, and why; the row holds
+    what the others say. ``queue_position`` is set for a queued job only; 1
+    is next in its pool."""
 
     job_id: str
     state: JobState
     interruption: Interruption | None = None
+    error: str = ""
     feature: str = ""
     scenario: str = ""
     release: str = ""

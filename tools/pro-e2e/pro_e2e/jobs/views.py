@@ -119,7 +119,9 @@ def to_unreadable(feature: catalog.UnreadableFeature) -> UnreadableFeature:
 class JobFiles(NamedTuple):
     """What a job's files say: its request, its launch record (None before
     it launched), its result (None before it ended), and the state read off
-    them and its lock. ``queue_position`` is set while it is queued."""
+    them and its lock. ``queue_position`` is set while it is queued.
+    ``error`` says which files cannot be read, and why; those read as
+    absent."""
 
     job_id: str
     state: JobState
@@ -127,6 +129,7 @@ class JobFiles(NamedTuple):
     record: JobRecord | None
     result: JobResult | None
     queue_position: int | None
+    error: str = ""
 
 
 def job_row(files: JobFiles, full: bool) -> JobRow | FullJobRow:
@@ -140,6 +143,7 @@ def job_row(files: JobFiles, full: bool) -> JobRow | FullJobRow:
             if files.state == JobState.INTERRUPTED
             else None
         ),
+        error=files.error,
         feature=request.feature,
         scenario=request.scenario,
         release=request.release,

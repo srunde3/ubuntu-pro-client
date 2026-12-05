@@ -38,6 +38,7 @@ from pro_e2e.campaign.domain.feed import derive_feed
 from pro_e2e.campaign.domain.records import (
     DEFAULT_INSTALL_FROM,
     PROBLEM_OUTCOMES,
+    UNREADABLE,
     CampaignError,
     CampaignRecord,
     CampaignState,
@@ -94,6 +95,7 @@ from pro_e2e.campaign.messages import (
     RetryUnitsResponse,
     UnitHistoryResponse,
     UnitsResponse,
+    UnreadableCampaign,
 )
 from pro_e2e.campaign.ports import (
     BundleWriter,
@@ -102,6 +104,7 @@ from pro_e2e.campaign.ports import (
     JobFiles,
     JobRunner,
     QueueRefused,
+    UnreadableCampaignError,
 )
 from pro_e2e.campaign.views.export import (
     render_campaign_json,
@@ -331,18 +334,17 @@ class CampaignService:
         """Bring every campaign up to date, then start queued jobs.
 
         For each campaign: record its ended jobs, queue its queueable units
-        under intent run, and note what a watcher should hear. Any process
-        may call this at any time; it decides from files alone.
+        under intent run, and note what a watcher should hear. A campaign
+        that cannot be read is skipped, with a warning, so it holds up no
+        other. Any process may call this at any time; it decides from files
+        alone.
         """
         with self._runner().lock():
             for campaign_id in self._store.list_ids():
                 try:
                     self._reconcile_campaign(campaign_id)
-                except CampaignError:
-                    # One unreadable campaign must not hold up the others.
-                    logger.exception(
-                        "campaign %s: reconcile failed", campaign_id
-                    )
+                except CampaignError as error:
+                    logger.warning("reconcile skipped a campaign: %s", error)
             self._runner().reconcile_jobs()
 
     def _reconcile_campaign(self, campaign_id: str) -> None:
@@ -483,15 +485,25 @@ class CampaignService:
     # -- reporting --------------------------------------------------------
 
     def list_campaigns(self) -> ListCampaignsResponse:
-        """Summarise every stored campaign."""
+        """Summarise every stored campaign. One whose files cannot be read
+        is listed as unreadable, with why."""
         return ListCampaignsResponse(
             campaigns=[
-                campaign_listing(
-                    campaign_id, self._store.read_records(campaign_id)
-                )
+                self._listing(campaign_id)
                 for campaign_id in self._store.list_ids()
             ],
         )
+
+    def _listing(
+        self, campaign_id: str
+    ) -> CampaignListing | UnreadableCampaign:
+        try:
+            records = self._store.read_records(campaign_id)
+        except UnreadableCampaignError as error:
+            return UnreadableCampaign(
+                campaign_id=campaign_id, state=UNREADABLE, error=error.error
+            )
+        return campaign_listing(campaign_id, records)
 
     def campaign_status(
         self,

@@ -85,17 +85,25 @@ def validate_install_from(install_from: str) -> str | None:
 
 
 def job_state(
-    *, result: JobResult | None, launched: bool, lock_held: bool
+    *,
+    result: JobResult | None,
+    launched: bool,
+    lock_held: bool,
+    unreadable: bool = False,
 ) -> JobState:
     """A job's state from its result, its launch record and its lock.
 
-    The job process holds the job lock for its whole life and writes the
-    result before it lets go, so a result decides: a killed job is
-    interrupted, any other has finished. Without one, a job never launched
-    is queued; a launched one is running while its lock is held, and its
-    process died if the lock is free. The launch takes the lock before it
-    writes the launch record, so a launch in progress never reads as dead.
+    A job one of whose files cannot be read is unreadable, whatever the
+    rest say: its state cannot be told. The job process holds the job lock
+    for its whole life and writes the result before it lets go, so a result
+    decides: a killed job is interrupted, any other has finished. Without
+    one, a job never launched is queued; a launched one is running while
+    its lock is held, and its process died if the lock is free. The launch
+    takes the lock before it writes the launch record, so a launch in
+    progress never reads as dead.
     """
+    if unreadable:
+        return JobState.UNREADABLE
     if result is not None:
         return JobState.INTERRUPTED if result.killed else JobState.FINISHED
     if not launched:

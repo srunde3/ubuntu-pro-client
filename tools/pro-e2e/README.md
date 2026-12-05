@@ -31,13 +31,13 @@ other.
   - Optional `install_from` controls where `ubuntu-pro-client` is installed from before the scenario runs (sets `UACLIENT_BEHAVE_INSTALL_FROM` for the behave subprocess). Allowed values: `local` (default), `archive`, `daily`, `staging`, `stable`, `proposed`.
   - The job's record holds `repo`: the checkout's `root`, and its git `commit`, `branch` and `dirty` flag when the job started (the last three `null` when it isn't a git checkout), so results can be correlated back to the exact code tested.
 - `list_jobs` -- lists jobs and what came of them, read off disk, so a job started by another server, by the CLI, or before a restart is listed and its state is current. See [A job's result](#a-jobs-result).
-  - Queued and running jobs come first, then ended ones (finished or interrupted), each group most recently queued first. `limit` caps the whole list, with `total` and `truncated` alongside; it must be positive, and values above the server max are capped, with `limit_clamped` set.
-  - A brief row (`JobRow`, the default) has `job_id`, `state`, `interruption` (`killed` or `died`, for an interrupted job), the unit (`feature`, `scenario`, `release`, `machine_type`), `outcome`, `reason`, the `instances` that did not pass (`id`, `status`, `reason`), each failure without its traceback, `campaign_id`, `queue_position` (queued only) and `finished_at`.
+  - Queued and running jobs come first, then ended ones (finished, interrupted or unreadable), each group most recently queued first. `limit` caps the whole list, with `total` and `truncated` alongside; it must be positive, and values above the server max are capped, with `limit_clamped` set.
+  - A brief row (`JobRow`, the default) has `job_id`, `state`, `interruption` (`killed` or `died`, for an interrupted job), `error` (for an unreadable job: which of its files cannot be read, and why), the unit (`feature`, `scenario`, `release`, `machine_type`), `outcome`, `reason`, the `instances` that did not pass (`id`, `status`, `reason`), each failure without its traceback, `campaign_id`, `queue_position` (queued only) and `finished_at`.
   - `full: true` gives full rows (`FullJobRow`): every instance with its name, each failure with its `traceback`, and `returncode`, `queued_at`, `started_at`, `install_from`, `repo` and `config` (each secret shown only as `<set>`).
   - `pools` gives each pool's max jobs and busy lanes, which is why a job is queued.
-  - Optional `job_ids`, `feature`, `scenario` (exact name), `release`, `machine_type`, and `state` filters. An unknown `job_id` is rejected.
+  - Optional `job_ids`, `feature`, `scenario` (exact name), `release`, `machine_type`, and `state` filters. An unknown `job_id` is rejected. A job whose request cannot be read matches only `job_ids` and `state`.
 - `wait_for_job` -- waits for a queued or running job to end.
-  - Returns the job's `list_jobs` row as `job`, brief or with `full`, with `state` `finished` and its result, or `interrupted`. If the wait runs out first, it returns the job as it stands, `queued` or `running`, with `timed_out: true`; call it again to keep waiting.
+  - Returns the job's `list_jobs` row as `job`, brief or with `full`, with `state` `finished` and its result, `interrupted`, or `unreadable`. If the wait runs out first, it returns the job as it stands, `queued` or `running`, with `timed_out: true`; call it again to keep waiting.
   - `max_wait_seconds` defaults to the server's `PRO_E2E_MCP_POLL_TIMEOUT`, and a longer wait is rejected; see [Environment variables](#environment-variables).
 - `job_errors` -- what went wrong in a job, from its log: every traceback, hook error and failed assertion in the order they happened, each with its line range, the failing step above it, and the exception raised.
   - The first region is usually the cause and later ones its consequences; `errors` is capped with `errors_total` alongside, long regions and lines are elided.
@@ -73,7 +73,10 @@ run next. A job knows only what it ran; a campaign records what each attempt
 established, across as many jobs and days as it takes.
 
 `create_campaign` plans one and stores it without starting anything;
-`list_campaigns` and `campaign_status` report on them. A campaign's state is
+`list_campaigns` and `campaign_status` report on them. A campaign whose files
+cannot be read is listed with `state` `unreadable` and an `error` saying which
+file and why; every other tool refuses it with that error, and reconcile
+skips it with a warning, so it holds up no other campaign or job. A campaign's state is
 its intent -- what the caller last asked for: `never_run`, `run` or `hold` --
 plus its progress, read off its units. `control_campaign` takes two actions:
 
@@ -329,6 +332,13 @@ Those three files make a job's state readable from any process, after any crash:
 
 An interrupted job has no result: it is never a failure or an error, and
 nothing it did counts.
+
+A job whose `request.json`, `job.json` or `result.json` is there but cannot
+be read is `unreadable`, whatever the rest say, and its row's `error` names
+the file (`request`, `launch record`, `result`) and why. The row keeps what
+the readable files say, and `job_errors` and `job_logs` still read its log.
+Reconcile never starts a queued job whose request cannot be read; a campaign
+records an unreadable job's attempt as `error`, with the reason.
 
 A job that cannot be started at all finishes at once, `outcome: error`,
 with the reason in `reason`. tox gets a parent-death signal, so it cannot outlive its

@@ -5,12 +5,14 @@ import pytest
 from pro_e2e.campaign.domain.classify import (
     DIED,
     INTERRUPTIONS,
+    JOB_UNREADABLE,
     MAX_RECORD_MESSAGE_CHARS,
     JobStatus,
     classify_result,
 )
 from pro_e2e.campaign.domain.records import (
     Failure,
+    FinishedRecord,
     InstanceResult,
     InstanceStatus,
     InterruptedRecord,
@@ -126,6 +128,22 @@ def test_a_finish_the_campaign_cannot_read_is_an_error_that_says_so(outcome):
     assert classified.outcome == Outcome.ERROR
     assert classified.reason.startswith(
         "the campaign could not read the job's status"
+    )
+
+
+def test_an_unreadable_job_is_an_error_that_says_why():
+    status = JobStatus(
+        state=JOB_UNREADABLE, job_id="job1", error="result: not JSON"
+    )
+
+    closed = classify_result(UNIT_A, status, AT)
+
+    assert closed == FinishedRecord(
+        unit=UNIT_A,
+        job_id="job1",
+        outcome=Outcome.ERROR,
+        at=AT,
+        reason="the job cannot be read: result: not JSON",
     )
 
 

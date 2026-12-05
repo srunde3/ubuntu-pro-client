@@ -22,6 +22,7 @@ from pro_e2e.campaign.domain.records import (
     FinishedRecord,
     Intent,
     IntentRecord,
+    Outcome,
     PlanRecord,
     RepoState,
     RetryRecord,
@@ -216,7 +217,48 @@ class TestRun:
             campaigns.run(campaign_id=CAMPAIGN)
 
 
+# A campaign id whose records cannot be read, beside the readable CAMPAIGN.
+BROKEN = "broken-campaign"
+
+
 class TestReconcile:
+    def test_an_unreadable_campaign_is_skipped_with_a_warning(
+        self, campaigns, store, jobs, caplog
+    ):
+        create(store, units=[UNITS[0]])
+        create(store, campaign_id=BROKEN, units=[UNITS[1]])
+        store.append(CAMPAIGN, [IntentRecord(Intent.RUN, Cause.RUN, AT)])
+        (store.path_for(BROKEN) / "records.jsonl").write_text("[]\n")
+
+        campaigns.reconcile()
+
+        assert jobs.queued_units == [UNITS[0]]
+        assert caplog.messages == [
+            "reconcile skipped a campaign: campaign 'broken-campaign' cannot"
+            " be read: records line 1: each record must be a JSON object"
+        ]
+
+    def test_an_unreadable_job_closes_its_attempt_as_an_error(
+        self, campaigns, store, jobs
+    ):
+        create(store, units=[UNITS[0]])
+        campaigns.run(campaign_id=CAMPAIGN)
+        jobs.results["job1"] = JobStatus(
+            state="unreadable", job_id="job1", error="result: not JSON"
+        )
+
+        campaigns.reconcile()
+
+        assert records_of(store, FinishedRecord) == [
+            FinishedRecord(
+                unit=UNITS[0],
+                job_id="job1",
+                outcome=Outcome.ERROR,
+                at=AT,
+                reason="the job cannot be read: result: not JSON",
+            )
+        ]
+
     def test_a_created_campaign_queues_nothing(self, campaigns, store, jobs):
         create(store)
 

@@ -35,6 +35,15 @@ class JobStartError(Exception):
     """Raised by a JobLauncher when a job's process cannot be started."""
 
 
+class UnreadableJobFileError(Exception):
+    """Raised by a JobResultStore when one of a job's files is there but
+    cannot be read. ``error`` names the file and says why, in one line."""
+
+    def __init__(self, error: str) -> None:
+        super().__init__(error)
+        self.error = error
+
+
 class FeatureParseError(Exception):
     """Raised by a Framework when a unit's feature file cannot be parsed."""
 
@@ -182,15 +191,17 @@ class JobResultStore(Protocol):
         ...
 
     def read_request(self, job_id: str) -> JobRequest | None:
-        """Return what the job is to run, or None if it was never queued."""
+        """Return what the job is to run, or None if it was never queued.
+        Raises UnreadableJobFileError if the request cannot be read."""
         ...
 
     def write_request(self, job_id: str, request: JobRequest) -> None:
         """Queue the job: write what it is to run, once."""
         ...
 
-    def read_record(self, job_id: str) -> JobRecord:
-        """Return the job's record, or an empty one if missing/invalid."""
+    def read_record(self, job_id: str) -> JobRecord | None:
+        """Return the job's launch record, or None before it launched.
+        Raises UnreadableJobFileError if the record cannot be read."""
         ...
 
     def write_record(self, job_id: str, record: JobRecord) -> None:
@@ -198,12 +209,14 @@ class JobResultStore(Protocol):
         ...
 
     def read_result(self, job_id: str) -> JobResult | None:
-        """Return how the job ended, or None if no result is recorded."""
+        """Return how the job ended, or None if no result is recorded.
+        Raises UnreadableJobFileError if the result cannot be read."""
         ...
 
     def write_result(self, job_id: str, result: JobResult) -> JobResult:
         """Record how the job ended, unless a result already is; return the
-        result on disk, so the first writer wins."""
+        result on disk, so the first writer wins. A result already there
+        that cannot be read is kept, and UnreadableJobFileError raised."""
         ...
 
     def read_log_lines(self, job_id: str) -> list[str]:

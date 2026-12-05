@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Callable, ContextManager
+from typing import Callable, ContextManager, TypeVar
 
 from pro_e2e.jobs.domain.catalog import (
     Catalog,
@@ -89,6 +89,7 @@ from pro_e2e.jobs.ports import (
     JobStartError,
     LanePool,
     ReconcileLock,
+    UnreadableJobFileError,
     Workspace,
 )
 from pro_e2e.jobs.views import (
@@ -102,6 +103,8 @@ from pro_e2e.jobs.views import (
 )
 
 logger = logging.getLogger(__name__)
+
+ModelT = TypeVar("ModelT")
 
 # A job in these states has not ended.
 ACTIVE_STATES = (JobState.QUEUED, JobState.RUNNING)
@@ -523,7 +526,11 @@ class JobService:
             flags = results.exists(job_id)
             if flags.record or flags.result:
                 continue
-            request = results.read_request(job_id)
+            try:
+                request = results.read_request(job_id)
+            except UnreadableJobFileError as error:
+                logger.warning("job %s cannot be read: %s", job_id, error)
+                continue
             if request is None or request.machine_type not in POOL_OF:
                 continue
             queued.append(
@@ -538,7 +545,10 @@ class JobService:
     def _launch(
         self, job_id: str, results: JobResultStore, config: CheckoutConfig
     ) -> None:
-        request = results.read_request(job_id)
+        try:
+            request = results.read_request(job_id)
+        except UnreadableJobFileError:
+            return
         if request is None:
             return
         pool = POOL_OF[request.machine_type]
@@ -639,6 +649,9 @@ class JobService:
             message = "Job had already finished."
         elif state == JobState.INTERRUPTED:
             message = "Job had already been interrupted."
+        elif state == JobState.UNREADABLE:
+            # Only an ended job has a result to be unreadable.
+            message = "Job had already ended; its result cannot be read."
         elif self._launcher.kill(job_id):
             return KillJobResponse(
                 job_id=job_id, killed=True, message="Kill sent."
@@ -807,13 +820,19 @@ class JobService:
         )
 
         results = self._results.bind(self._jobs_dir())
-        requests = {
-            job_id: request
-            for job_id in results.list_job_ids()
-            if (request := results.read_request(job_id)) is not None
-        }
+        requests: dict[str, JobRequest] = {}
+        # Listed, but matched only by id: what they ran cannot be read.
+        unreadable: set[str] = set()
+        for job_id in results.list_job_ids():
+            try:
+                request = results.read_request(job_id)
+            except UnreadableJobFileError:
+                unreadable.add(job_id)
+                continue
+            if request is not None:
+                requests[job_id] = request
         for job_id in job_ids or []:
-            if job_id not in requests:
+            if job_id not in requests and job_id not in unreadable:
                 raise UnknownJobError(job_id)
         given = {
             CatalogFilter.FEATURE: normalized_feature,
@@ -833,9 +852,9 @@ class JobService:
 
         queued = self._queued(results)
         matched = []
-        for job_id, request in requests.items():
+        for job_id in sorted(requests.keys() | unreadable):
             if not job_matches_result_filters(
-                request,
+                requests.get(job_id, JobRequest()),
                 job_id=job_id,
                 job_ids=set(job_ids) if job_ids else None,
                 feature=normalized_feature,
@@ -891,23 +910,31 @@ class JobService:
         results: JobResultStore,
         queued: list[QueuedJob],
     ) -> JobFiles:
-        result = results.read_result(job_id)
-        state = self._state(job_id, results, result)
+        errors: list[str] = []
+
+        def read(reader: Callable[[str], ModelT | None]) -> ModelT | None:
+            try:
+                return reader(job_id)
+            except UnreadableJobFileError as error:
+                errors.append(error.error)
+                return None
+
+        request = read(results.read_request)
+        record = read(results.read_record)
+        result = read(results.read_result)
+        state = self._state(job_id, results, result, bool(errors))
         return JobFiles(
             job_id=job_id,
             state=state,
-            request=results.read_request(job_id) or JobRequest(),
-            record=(
-                results.read_record(job_id)
-                if results.exists(job_id).record
-                else None
-            ),
+            request=request or JobRequest(),
+            record=record,
             result=result,
             queue_position=(
                 queue_position(job_id, queued)
                 if state == JobState.QUEUED
                 else None
             ),
+            error="; ".join(errors),
         )
 
     def _known(self, job_id: str) -> JobResultStore:
@@ -922,9 +949,15 @@ class JobService:
         job_id: str,
         results: JobResultStore,
         result: JobResult | None = None,
+        unreadable: bool = False,
     ) -> JobState:
-        if result is None:
-            result = results.read_result(job_id)
+        """The job's state, from ``result`` when given; ``unreadable`` says
+        some of its files could not be read."""
+        if result is None and not unreadable:
+            try:
+                result = results.read_result(job_id)
+            except UnreadableJobFileError:
+                unreadable = True
         launched = results.exists(job_id).record
         return job_state(
             result=result,
@@ -932,8 +965,10 @@ class JobService:
             lock_held=(
                 result is None
                 and launched
+                and not unreadable
                 and self._launcher.is_running(job_id)
             ),
+            unreadable=unreadable,
         )
 
     def _read_config(self) -> CheckoutConfig:

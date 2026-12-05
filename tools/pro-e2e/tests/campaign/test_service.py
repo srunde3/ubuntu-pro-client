@@ -16,7 +16,8 @@ from pro_e2e.campaign.domain.records import (
 )
 from pro_e2e.campaign.domain.redaction import SecretMarker
 from pro_e2e.campaign.domain.state import GROUPINGS
-from pro_e2e.campaign.messages import Decided
+from pro_e2e.campaign.messages import Decided, UnreadableCampaign
+from pro_e2e.campaign.ports import UnreadableCampaignError
 from pro_e2e.campaign.service import CampaignService
 from pro_e2e.jobs.domain.pools import Pool
 from tests.conftest import FakeBundleWriter, FakeFeatureReader, FakeJobFiles
@@ -278,6 +279,41 @@ class TestListCampaigns:
 
     def test_no_campaigns_is_an_empty_list(self, service):
         assert service.list_campaigns().campaigns == []
+
+    def test_an_unreadable_campaign_is_listed_with_why(self, service, store):
+        create(service, campaign_id="111")
+        create(service, campaign_id="222")
+        (store.path_for("111") / "records.jsonl").write_text("not json\n")
+
+        result = service.list_campaigns()
+
+        assert result.campaigns[0] == UnreadableCampaign(
+            campaign_id="111",
+            state="unreadable",
+            error="records line 1: not JSON: Expecting value at line 1",
+        )
+        assert result.campaigns[1].state == "created"
+
+
+class TestAnUnreadableCampaign:
+    @pytest.mark.parametrize(
+        "read",
+        [
+            lambda service: service.campaign_status(campaign_id="1234567"),
+            lambda service: service.list_units(campaign_id="1234567"),
+            lambda service: service.unit_history(campaign_id="1234567"),
+            lambda service: service.await_events(campaign_id="1234567"),
+        ],
+        ids=["status", "units", "history", "events"],
+    )
+    def test_a_read_of_it_is_refused(self, service, store, read):
+        create(service)
+        (store.path_for("1234567") / "records.jsonl").write_text("[]\n")
+
+        with pytest.raises(UnreadableCampaignError) as raised:
+            read(service)
+
+        assert raised.value.campaign_id == "1234567"
 
 
 class TestCampaignStatus:

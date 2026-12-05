@@ -30,7 +30,12 @@ from pro_e2e.jobs.messages import (
     JobResult,
     RepoState,
 )
-from pro_e2e.jobs.ports import JobStartError, Lease, WriteTargets
+from pro_e2e.jobs.ports import (
+    JobStartError,
+    Lease,
+    UnreadableJobFileError,
+    WriteTargets,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -251,19 +256,45 @@ def _json_text(model: BaseModel) -> str:
     )
 
 
-def _read_model(path: Path, model: type[ModelT]) -> ModelT | None:
-    if not path.exists():
-        return None
+def _validation_summary(error: ValidationError) -> str:
+    """The first problem pydantic found, and how many more there are."""
+    first = error.errors()[0]
+    where = ".".join(str(part) for part in first["loc"])
+    summary = "{}: {}".format(where, first["msg"]) if where else first["msg"]
+    more = error.error_count() - 1
+    return "{} (and {} more)".format(summary, more) if more else summary
+
+
+def _read_model(path: Path, model: type[ModelT], name: str) -> ModelT | None:
+    """The model stored at ``path``, or None if there is no file. A file
+    that cannot be read raises UnreadableJobFileError, naming the file as
+    ``name`` and never by its path."""
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return None
+    except UnicodeDecodeError as error:
+        raise UnreadableJobFileError(
+            "{}: not UTF-8 text".format(name)
+        ) from error
+    except OSError as error:
+        raise UnreadableJobFileError(
+            "{}: {}".format(name, error.strerror or type(error).__name__)
+        ) from error
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise UnreadableJobFileError(
+            "{}: not JSON: {} at line {}".format(name, error.msg, error.lineno)
+        ) from error
     if not isinstance(payload, dict):
-        return None
+        raise UnreadableJobFileError("{}: not a JSON object".format(name))
     try:
         return model.model_validate(payload)
-    except ValidationError:
-        return None
+    except ValidationError as error:
+        raise UnreadableJobFileError(
+            "{}: {}".format(name, _validation_summary(error))
+        ) from error
 
 
 class LocalJobResultStore:
@@ -297,14 +328,14 @@ class LocalJobResultStore:
         )
 
     def read_request(self, job_id: str) -> JobRequest | None:
-        return _read_model(self._paths(job_id).request, JobRequest)
+        return _read_model(self._paths(job_id).request, JobRequest, "request")
 
     def write_request(self, job_id: str, request: JobRequest) -> None:
         _write_atomic(self._paths(job_id).request, _json_text(request))
 
-    def read_record(self, job_id: str) -> JobRecord:
-        return (
-            _read_model(self._paths(job_id).record, JobRecord) or JobRecord()
+    def read_record(self, job_id: str) -> JobRecord | None:
+        return _read_model(
+            self._paths(job_id).record, JobRecord, "launch record"
         )
 
     def write_record(self, job_id: str, record: JobRecord) -> None:
@@ -315,7 +346,7 @@ class LocalJobResultStore:
             return
 
     def read_result(self, job_id: str) -> JobResult | None:
-        return _read_model(self._paths(job_id).result, JobResult)
+        return _read_model(self._paths(job_id).result, JobResult, "result")
 
     def write_result(self, job_id: str, result: JobResult) -> JobResult:
         written = self.read_result(job_id)

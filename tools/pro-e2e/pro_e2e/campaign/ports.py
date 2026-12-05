@@ -37,6 +37,18 @@ class CampaignNotFoundError(CampaignError):
     """Raised when addressing a campaign that was never created."""
 
 
+class UnreadableCampaignError(CampaignError):
+    """Raised when a campaign's files are there but cannot be read.
+    ``error`` says which file and why, in one line."""
+
+    def __init__(self, campaign_id: str, error: str) -> None:
+        super().__init__(
+            "campaign {!r} cannot be read: {}".format(campaign_id, error)
+        )
+        self.campaign_id = campaign_id
+        self.error = error
+
+
 class CampaignStore(Protocol):
     """Append-only storage for campaigns, addressed by campaign id."""
 
@@ -67,7 +79,8 @@ class CampaignStore(Protocol):
     def read_records(self, campaign_id: str) -> list[Record]:
         """Return every record for a campaign, in the order written.
 
-        Raises CampaignNotFoundError if the campaign does not exist.
+        Raises CampaignNotFoundError if the campaign does not exist, and
+        UnreadableCampaignError if its files cannot be read.
         """
         ...
 
