@@ -501,6 +501,7 @@ class CampaignService:
         group_by: str = GroupBy.SCENARIO,
         problems_limit: int = DEFAULT_PROBLEMS_LIMIT,
         full: bool = False,
+        message_chars: int | None = None,
     ) -> CampaignStatusResponse:
         """Report the campaign's listing, the latest event's number, the
         units in flight, and the units needing action.
@@ -510,7 +511,8 @@ class CampaignService:
         ``group_by`` chooses how the problems read: one scenario per row
         with its units bucketed by state, or one unit per row. ``full``
         adds the scope and the checkout, and what decided each problem
-        unit. Individual units are :meth:`list_units`' job.
+        unit; ``message_chars`` cuts the messages that says. Individual
+        units are :meth:`list_units`' job.
         """
         if group_by not in GROUPINGS:
             raise CampaignError(
@@ -529,13 +531,15 @@ class CampaignService:
         if group_by == GroupBy.UNIT:
             shown = len(problem_units)
             unit_rows = [
-                problem_view(status, decided_by, self._errors_command)
+                problem_view(
+                    status, decided_by, self._errors_command, message_chars
+                )
                 for status in problem_units[:problems_cap]
             ]
             scenario_rows = None
         else:
             grouped = scenario_problems(
-                problem_units, decided_by, self._errors_command
+                problem_units, decided_by, self._errors_command, message_chars
             )
             shown = len(grouped)
             unit_rows = None
@@ -602,6 +606,7 @@ class CampaignService:
         limit: int = DEFAULT_EVENTS_LIMIT,
         timeout: float = 0.0,
         full: bool = False,
+        message_chars: int | None = None,
     ) -> AwaitEventsResponse:
         """Return events after ``since_seq``, waiting up to ``timeout``.
 
@@ -610,8 +615,9 @@ class CampaignService:
         error, and the campaign summary comes back either way, so a quiet
         stretch still tells the caller where things stand. Brief events
         carry the scope's size instead of the scope and no tracebacks;
-        ``full`` adds them. A cut message ends by naming the command that
-        shows the rest.
+        ``full`` adds them. ``message_chars`` cuts failure messages
+        further. A cut message is marked ``truncated`` and ends by naming
+        the command that shows the rest.
 
         The events are derived from the campaign's records on every read,
         so ``seq`` numbers the same events the same way across restarts.
@@ -642,7 +648,11 @@ class CampaignService:
                     kind=event.kind,
                     at=event.at,
                     data=shown_event_data(
-                        event.kind, event.data, full, self._errors_command
+                        event.kind,
+                        event.data,
+                        full,
+                        self._errors_command,
+                        message_chars,
                     ),
                 )
                 for event in events

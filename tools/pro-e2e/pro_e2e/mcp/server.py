@@ -13,6 +13,7 @@ import anyio.to_thread
 from mcp.server import FastMCP
 from mcp.server.fastmcp.server import Settings as FastMCPSettings
 from mcp.types import TextContent
+from mcp.types import Tool as MCPTool
 from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
@@ -30,8 +31,6 @@ from pro_e2e.campaign.domain.schedule import ControlAction
 from pro_e2e.campaign.domain.state import GroupBy
 from pro_e2e.campaign.messages import (
     DEFAULT_EVENTS_LIMIT,
-    DEFAULT_HISTORY_LIMIT,
-    DEFAULT_PROBLEMS_LIMIT,
     AwaitEventsResponse,
     CampaignControlResponse,
     CampaignListing,
@@ -55,7 +54,6 @@ from pro_e2e.jobs.domain import layout
 from pro_e2e.jobs.domain.config import secret_options
 from pro_e2e.jobs.domain.jobs import InstallFrom
 from pro_e2e.jobs.domain.limits import (
-    DEFAULT_FIND_LIMIT,
     DEFAULT_JOB_LIST_LIMIT,
     DEFAULT_LOG_CONTEXT,
     DEFAULT_LOG_LINES,
@@ -66,6 +64,8 @@ from pro_e2e.jobs.messages import (
     DescribeFeatureResponse,
     ErrorsResponse,
     FindScenariosResponse,
+    FullJobRow,
+    JobRow,
     KillJobResponse,
     ListDimensionsResponse,
     ListFeaturesResponse,
@@ -75,6 +75,7 @@ from pro_e2e.jobs.messages import (
     WaitForJobResponse,
 )
 from pro_e2e.jobs.service import JobService, JobServiceError, UnknownJobError
+from pro_e2e.jobs.views import capped_row
 from pro_e2e.mcp.settings import (
     ConfigError,
     ignored_behave_settings,
@@ -89,6 +90,16 @@ FRAMEWORK = BehaveFramework()
 # How a reader of this server sees a job's errors: named at the end of a
 # cut failure message.
 ERRORS_COMMAND = "job_errors"
+
+# An agent's context is the scarce resource, so an MCP answer cuts each
+# failure's message to these, marked as cut; the CLI shows it whole.
+BRIEF_MESSAGE_CHARS = 300
+FULL_MESSAGE_CHARS = 4000
+
+# MCP's default limits, below the CLI's for the same reason.
+MCP_PROBLEMS_LIMIT = 20
+MCP_HISTORY_LIMIT = 20
+MCP_FIND_LIMIT = 20
 
 # The module each job's process runs as (``pro_e2e/job_process.py``).
 JOB_PROCESS = "pro_e2e.job_process"
@@ -106,7 +117,42 @@ except ConfigError as exc:
 # safe to drop once upgrading mcp no longer triggers the warning.
 FastMCPSettings.model_rebuild()
 
-mcp = FastMCP(
+# Keys of these hold names, not schemas: a parameter may be called title.
+_NAMED_SCHEMAS = ("properties", "$defs")
+
+
+def without_titles(schema: Any) -> Any:
+    """A JSON schema without its ``title`` annotations: pydantic adds one
+    per parameter and type, repeating its name, and an agent reads every
+    one in every tool list."""
+    if isinstance(schema, list):
+        return [without_titles(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    return {
+        key: (
+            {name: without_titles(sub) for name, sub in value.items()}
+            if key in _NAMED_SCHEMAS and isinstance(value, dict)
+            else without_titles(value)
+        )
+        for key, value in schema.items()
+        if key != "title"
+    }
+
+
+class CompactFastMCP(FastMCP):
+    """FastMCP whose tools' input schemas carry no ``title`` keys."""
+
+    async def list_tools(self) -> list[MCPTool]:
+        return [
+            listed.model_copy(
+                update=dict(inputSchema=without_titles(listed.inputSchema))
+            )
+            for listed in await super().list_tools()
+        ]
+
+
+mcp = CompactFastMCP(
     "pro-e2e",
     host=_settings.host,
     port=_settings.port,
@@ -258,6 +304,15 @@ def create_service() -> JobService:
     )
 
 
+def _message_chars(full: bool) -> int:
+    """How much of a failure's message an MCP answer shows."""
+    return FULL_MESSAGE_CHARS if full else BRIEF_MESSAGE_CHARS
+
+
+def _capped(row: JobRow | FullJobRow, full: bool) -> JobRow | FullJobRow:
+    return capped_row(row, _message_chars(full), ERRORS_COMMAND)
+
+
 def _refuse_a_long_wait(parameter: str, seconds: int) -> None:
     """Refuse a wait longer than the server's poll timeout: the client's
     own request timeout could cut it off. Refused, not shortened, so the
@@ -335,14 +390,10 @@ async def healthcheck(request):
 
 @tool(
     description=(
-        "List feature files available in the repository so an agent can "
-        "choose an allowed behave scenario. Returns a lightweight catalog "
-        "entry per feature (path, title, scenario_count, requires_config). "
-        "Optional release, "
-        "machine_type and tag filters keep only features with at least "
-        "one matching scenario. unreadable lists every feature file that "
-        "cannot be parsed, with the parser's error, whatever the filters. "
-        "Use describe_feature for full per-scenario detail."
+        "Find feature files to test. The release, machine_type and tag "
+        "filters keep features with a matching scenario. unreadable names "
+        "each file that cannot be parsed, with the parser's error. Next: "
+        "describe_feature for a feature's scenarios."
     )
 )
 def list_features(
@@ -361,12 +412,11 @@ def list_features(
 
 @tool(
     description=(
-        "Return detail for a single feature file: its title, tags, "
-        "required config, and every scenario with name, line, type, tags, "
-        "required config, and the distinct (release, machine_type) combos "
-        "it supports. full adds each outline's Examples columns and rows, "
-        "each row with its line, combo and cells. feature must be a path "
-        "returned by list_features."
+        "A feature's scenarios, each with the (release, machine_type) "
+        "combos it runs on and the config options it requires: where to "
+        "pick a unit for run_job or create_campaign. full adds each "
+        "outline's Examples rows with their lines and cells. feature is a "
+        "path from list_features."
     )
 )
 def describe_feature(
@@ -381,10 +431,9 @@ def describe_feature(
 
 @tool(
     description=(
-        "List every distinct release and machine_type (substrate) used across "
-        "the whole suite, each with a count of scenarios that reference it. "
-        "Use this to discover valid values before filtering with "
-        "list_features or find_scenarios."
+        "Every release and machine_type in the suite, with how many "
+        "scenarios use each: the valid values for every release and "
+        "machine_type filter."
     )
 )
 def list_dimensions(repo_root: RepoRoot = "") -> ListDimensionsResponse:
@@ -393,13 +442,10 @@ def list_dimensions(repo_root: RepoRoot = "") -> ListDimensionsResponse:
 
 @tool(
     description=(
-        "Find scenarios across all features matching optional release, "
-        "machine_type and tag filters. "
-        "Returns each match's feature, name, line, type, tags, required "
-        "config, and how many combos satisfy the release/machine_type "
-        "filters; full lists those combos. "
-        "limit caps the matches, with total and truncated alongside; "
-        "narrow the filters rather than raising it."
+        "Which scenarios run on a release, machine_type or tag, across "
+        "every feature. combo_count says how many of a scenario's combos "
+        "match; full lists them. Narrow the filters rather than raising "
+        "limit. Next: describe_feature or run_job."
     )
 )
 def find_scenarios(
@@ -414,7 +460,7 @@ def find_scenarios(
                 "the server max are capped, with limit_clamped set."
             )
         ),
-    ] = DEFAULT_FIND_LIMIT,
+    ] = MCP_FIND_LIMIT,
     repo_root: RepoRoot = "",
     full: FullArg = False,
 ) -> FindScenariosResponse:
@@ -430,21 +476,14 @@ def find_scenarios(
 
 @tool(
     description=(
-        "Queue one unit -- one scenario on one release and one machine "
-        "type -- to run through tox in the background, and return a job_id "
-        "immediately. feature must be a path returned by "
-        "list_features, and scenario a scenario's exact name from "
-        "describe_feature that covers release and machine_type. A "
-        "selection that matches no unit, or more than one, is refused. The "
-        "machine type draws on the lxd, cloud or wsl pool: state is "
-        "running when the pool had a free lane, else queued with "
-        "queue_position (1 is next); a queued job starts by itself when a "
-        "lane frees. A pool whose max jobs is 0 is disabled (cloud is by "
-        "default); only the user changes the checkout's max jobs. "
-        "install_from controls where ubuntu-pro-client is "
-        "installed from (defaults to 'local'; set to 'proposed' to test "
-        "the -proposed pocket). Call wait_for_job to wait "
-        "for it."
+        "Run one unit -- one scenario on one release and machine type -- in"
+        " the background; returns its job_id at once. scenario is an exact "
+        "name from describe_feature that covers the combo. Each machine "
+        "type draws on a pool (lxd, cloud, wsl): with no free lane the job "
+        "is queued (queue_position 1 is next) and starts by itself. A pool "
+        "whose max jobs is 0 is disabled (cloud is by default); only the "
+        "user changes max jobs. install_from 'proposed' tests the -proposed"
+        " pocket. Next: wait_for_job."
     )
 )
 def run_job(
@@ -483,21 +522,14 @@ def run_job(
 
 @tool(
     description=(
-        "List jobs, read off disk, so jobs started by another process or "
-        "before a restart are listed too: queued and running first, then "
-        "ended (finished or interrupted), each group most recently queued "
-        "first. A brief row gives what a job ran, its state, and once it "
-        "finished its outcome (passed, failed, skipped, error) with the "
+        "Find jobs and how they ended, including jobs another process "
+        "started or that ran before a restart: queued and running first, "
+        "then ended, newest first. A finished row has its outcome and "
         "reason, the instances that did not pass, and each failing step's "
-        "message; an interrupted job has no outcome, and interruption "
-        "says killed or died. full adds each failure's traceback, every "
-        "instance, and what the job ran with (repo, install_from, config, "
-        "times, returncode). Filter by job_ids, feature, scenario (exact "
-        "name), release, machine_type and state (queued, running, "
-        "finished, interrupted); limit caps the whole list, with total "
-        "and truncated alongside. pools gives each pool's max jobs and "
-        "busy lanes, so a queued job's wait is explained. For the log "
-        "around a failure, job_errors."
+        "message; an interrupted job has no outcome, and interruption says "
+        "killed or died. full adds tracebacks, every instance and what the "
+        "job ran with. pools explains a queued job's wait. Next: job_errors"
+        " for the log around a failure."
     )
 )
 def list_jobs(
@@ -537,7 +569,7 @@ def list_jobs(
     ] = DEFAULT_JOB_LIST_LIMIT,
     full: FullArg = False,
 ) -> ListJobsResponse:
-    return _service.list_jobs(
+    listing = _service.list_jobs(
         job_ids=job_ids,
         feature=feature,
         scenario=scenario,
@@ -547,19 +579,19 @@ def list_jobs(
         limit=limit,
         full=full,
     )
+    return listing.model_copy(
+        update=dict(jobs=[_capped(row, full) for row in listing.jobs])
+    )
 
 
 @tool(
     description=(
-        "Wait for a queued or running job to end by polling internally. "
-        "job_id must come from run_job or list_jobs. Returns the job's "
-        "list_jobs row, brief or full; if the wait runs out first, the "
-        "job as it stands (queued or running) with timed_out true: call "
-        "it again to keep waiting. An interrupted job did not fail and "
-        "established nothing: run it again. A skipped instance usually "
-        "needs a config option the checkout lacks: describe_feature's "
-        "requires_config names a scenario's options, and only the user "
-        "sets them, with pro-e2e config set behave.<option>."
+        "Wait for a job to end; returns its list_jobs row. With timed_out "
+        "the job is still going: call again. An interrupted job established"
+        " nothing: run it again. A skipped instance usually needs a config "
+        "option the checkout lacks (a scenario's requires_config in "
+        "describe_feature); only the user sets it, with pro-e2e config set "
+        "behave.<option>. Next: job_errors for a failure."
     )
 )
 def wait_for_job(
@@ -580,25 +612,22 @@ def wait_for_job(
     full: FullArg = False,
 ) -> WaitForJobResponse:
     _refuse_a_long_wait("max_wait_seconds", max_wait_seconds)
-    return _service.wait_for_job(
+    waited = _service.wait_for_job(
         job_id,
         max_wait_seconds,
         poll_interval_seconds,
         full,
     )
+    return waited.model_copy(update=dict(job=_capped(waited.job, full)))
 
 
 @tool(
     description=(
-        "What went wrong in a behave job, from its log: every traceback, "
-        "hook error and failed assertion in the order they happened, each "
-        "with its line range, the failing step above it, and the "
-        "exception raised. Use this first on a failed job -- the first "
-        "region is usually the cause and later ones its consequences (a "
-        "cleanup hook failing because the machine never existed). Then "
-        "job_logs(start=first_line) to read around one. When "
-        "errors is empty but the job failed, behave itself may not have "
-        "run: read tail, or job_logs with a pattern."
+        "What went wrong in a job, from its log: each traceback, hook error"
+        " and failed assertion in order, with its lines and the failing "
+        "step above it. The first is usually the cause, later ones its "
+        "consequences. Next: job_logs(start=first_line) to read around one."
+        " No errors on a failed job may mean behave never ran: read tail."
     )
 )
 def job_errors(job_id: JobId) -> ErrorsResponse:
@@ -607,15 +636,12 @@ def job_errors(job_id: JobId) -> ErrorsResponse:
 
 @tool(
     description=(
-        "Read part of a behave job's stdout log; every returned line is "
-        "prefixed 'N: ' with its 1-based line number. With pattern (a "
-        "regex, case-insensitive): the matching lines from start on, each "
-        "with context lines around it, grep-style, until the next window "
-        "would exceed lines. Without: lines lines from start, or the last "
-        "lines lines when start is 0. matches counts every match whether "
-        "or not it fit; truncated says the budget cut something. Use it "
-        "to locate (pattern='Traceback|Error', context=0) and then read "
-        "around (start=N)."
+        "Read part of a job's log, each line prefixed 'N: '. With pattern "
+        "(a case-insensitive regex): matching lines from start, with "
+        "context lines, grep-style, until lines is reached. Without: lines "
+        "lines from start, or the last ones when start is 0. Locate with "
+        "pattern='Traceback|Error', context=0, then read around with "
+        "start=N."
     )
 )
 def job_logs(
@@ -665,20 +691,15 @@ def job_logs(
 
 @tool(
     description=(
-        "Plan a test campaign and store it, without starting anything. A "
-        "campaign is the durable record of which test units -- one scenario "
-        "for one release on one machine_type -- are in scope, what has been "
-        "attempted, and what each attempt established. Units are built only "
-        "from the combinations each scenario actually supports, so the "
-        "campaign is never a Cartesian product. Omit every filter to cover "
-        "the whole suite. A scope that covers a feature file that cannot be "
-        "parsed is refused. Use list_dimensions first to discover valid "
-        "release and machine_type values. Returns the unit count so the "
-        "scope can be confirmed before any test runs. max_jobs sets how "
-        "many of its jobs may be in flight at once in each pool the units "
-        "draw on (lxd, cloud, wsl); a pool left out gets 1, and none may "
-        "exceed the checkout's max jobs for that pool, which only the user "
-        "changes."
+        "Plan a campaign and store it without starting anything. A campaign"
+        " records which units -- one scenario on one release and "
+        "machine_type -- are in scope, what was attempted and what each "
+        "attempt established. Units come only from the combos each scenario"
+        " supports. Omit every filter for the whole suite; a scope over a "
+        "feature file that cannot be parsed is refused. Check total_units "
+        "before running. max_jobs sets the jobs in flight per pool (lxd, "
+        "cloud, wsl): 1 when left out, never above the checkout's max jobs,"
+        " which only the user changes. Next: control_campaign to run it."
     )
 )
 def create_campaign(
@@ -730,9 +751,8 @@ def create_campaign(
 
 @tool(
     description=(
-        "List every stored campaign with its current counts by unit state. "
-        "Use it to find a campaign id to inspect, or to see what work is "
-        "outstanding across campaigns."
+        "Every stored campaign with its counts by unit state: where to find"
+        " a campaign id, or what work is outstanding."
     )
 )
 def list_campaigns() -> ListCampaignsResponse:
@@ -741,17 +761,14 @@ def list_campaigns() -> ListCampaignsResponse:
 
 @tool(
     description=(
-        "Report one campaign's current state: its listing (state, counts "
-        "by unit state, max jobs), latest_seq to follow its events from "
-        "now, jobs in flight in each pool, the units in flight, and the "
-        "units needing action (failed, skipped or error) -- one scenario "
-        "per row with its units bucketed by state, which is how to see a "
-        "scenario failing on every release at a glance, or with "
-        "group_by='unit' one unit per row. full adds the scope and the "
-        "checkout, and for each problem unit the failing step and message "
-        "that decided it, or the reason. The release, machine_type, "
-        "feature, scenario and state filters narrow which units are "
-        "counted and listed; unit_history lists individual units."
+        "Where a campaign stands: its counts, the units in flight, and the "
+        "units needing action (failed, skipped, error), one scenario per "
+        "row so a scenario failing on every release shows at once; "
+        "group_by='unit' lists one unit per row. latest_seq starts "
+        "await_campaign_events from now. full adds the scope, the checkout,"
+        " and what decided each problem unit. The filters narrow what is "
+        "counted and listed. Next: unit_history for a unit's attempts, "
+        "retry_units to try again."
     )
 )
 def campaign_status(
@@ -788,12 +805,12 @@ def campaign_status(
     problems_limit: Annotated[
         int,
         Field(
-            default=DEFAULT_PROBLEMS_LIMIT,
+            default=MCP_PROBLEMS_LIMIT,
             description=(
                 "Most problem rows to list; problems_total counts them all."
             ),
         ),
-    ] = DEFAULT_PROBLEMS_LIMIT,
+    ] = MCP_PROBLEMS_LIMIT,
     full: FullArg = False,
 ) -> CampaignStatusResponse:
     return campaign_service().campaign_status(
@@ -808,18 +825,16 @@ def campaign_status(
         group_by=group_by.value,
         problems_limit=problems_limit,
         full=full,
+        message_chars=_message_chars(full),
     )
 
 
 @tool(
     description=(
-        "Every attempt at each selected unit, oldest first: the job it "
-        "ran as, what it installed from, when, and its outcome. This is "
-        "how to see that a unit errored, was retried and then passed "
-        "without reading the event stream. Narrow with the release, "
-        "machine_type, feature, scenario and state filters; a single "
-        "scenario across its releases is the usual question. limit caps "
-        "the units listed, with truncated saying whether any were dropped."
+        "Every attempt at each selected unit, oldest first, with its job, "
+        "install source, time and outcome: how to see that a unit errored, "
+        "was retried and then passed. The usual question is one scenario "
+        "across its releases."
     )
 )
 def unit_history(
@@ -844,10 +859,10 @@ def unit_history(
     limit: Annotated[
         int,
         Field(
-            default=DEFAULT_HISTORY_LIMIT,
+            default=MCP_HISTORY_LIMIT,
             description="Most units to list.",
         ),
-    ] = DEFAULT_HISTORY_LIMIT,
+    ] = MCP_HISTORY_LIMIT,
 ) -> UnitHistoryResponse:
     return campaign_service().unit_history(
         campaign_id=campaign_id,
@@ -864,25 +879,17 @@ def unit_history(
 
 @tool(
     description=(
-        "Run or pause a campaign. A campaign's state is its intent (what "
-        "was last asked: never_run, run or hold) plus its progress (how "
-        "much work is left). Any number of campaigns may run at once, "
-        "sharing lanes with each other and with one-off jobs.\n"
-        "  run    intent -> run, from any state. Queues up to the "
-        "campaign's max_jobs at once; the server records each outcome and "
-        "queues the next unit on its own, with no further calls: running "
-        "while units are left to queue, finishing while the last jobs run, "
-        "then complete. Running a complete campaign changes nothing; use "
-        "retry_units to give it work.\n"
-        "  pause  intent -> hold, from any state. No new job starts; jobs "
-        "in flight finish and are recorded (pausing), then the campaign is "
-        "paused, or complete if nothing is left. With kill=true the jobs "
-        "in flight are killed instead: their units are recorded as "
-        "interrupted and run again on the next run; killed lists them, "
-        "and not_killed names any job whose process could not be "
-        "reached.\n"
-        "Returns state, intent, progress, in_flight and counts. Follow "
-        "progress with await_campaign_events or campaign_status."
+        "Run or pause a campaign. A campaign's state is its intent "
+        "(never_run, run or hold) plus how much work is left. Campaigns "
+        "share lanes with each other and with one-off jobs.\n"
+        "  run    Queues up to max_jobs per pool; the server records each "
+        "outcome and queues the next unit with no further calls. A complete"
+        " campaign stays complete: retry_units gives it work.\n"
+        "  pause  No new job starts; jobs in flight finish and are "
+        "recorded. With kill=true they are killed instead: their units are "
+        "recorded interrupted and run again on the next run; not_killed "
+        "names any job that could not be reached.\n"
+        "Next: await_campaign_events or campaign_status."
     )
 )
 def control_campaign(
@@ -909,22 +916,16 @@ def control_campaign(
 
 @tool(
     description=(
-        "Wait for news about a campaign. Returns every event after "
-        "since_seq, blocking up to timeout_seconds for something to happen, "
-        "and always reports the campaign's state -- so a "
-        "batch that comes back empty still says where things stand. Pass "
-        "next_seq from the previous response as the next since_seq to read "
-        "the stream without gaps or repeats. kinds defaults to the "
-        "actionable preset; pass ['*'] for everything, or exact kinds and "
-        "families (campaign.*, job.*, unit.*, anomaly.*). A unit.failed "
-        "event carries each failing step's message, so a failure can be "
-        "judged without fetching the job's report; full adds each "
-        "failure's traceback, and campaign.created's scope. A "
-        "unit.skipped usually means the checkout's config lacks an option "
-        "in the scenario's "
-        "requires_config (describe_feature), which only the user sets. A "
-        "unit.errored whose reason says the campaign could not read the "
-        "job's status is a fault in this tool: report it, do not retry it."
+        "Wait for news about a campaign: every event after since_seq, "
+        "blocking up to timeout_seconds, always with the campaign's state, "
+        "so an empty batch still says where things stand. Pass next_seq as "
+        "the next since_seq. kinds defaults to the actionable preset; ['*']"
+        " is everything. unit.failed carries each failing step's message; "
+        "full adds the tracebacks. A unit.skipped usually means the "
+        "checkout lacks an option in the scenario's requires_config, which "
+        "only the user sets. A unit.errored whose reason says the campaign "
+        "could not read the job's status is a fault in this tool: report "
+        "it, do not retry it."
     )
 )
 def await_campaign_events(
@@ -979,18 +980,17 @@ def await_campaign_events(
         limit=limit,
         timeout=float(max(timeout_seconds, 0)),
         full=full,
+        message_chars=_message_chars(full),
     )
 
 
 @tool(
     description=(
-        "Ask for another attempt at units that already had one. Nothing "
-        "re-runs a non-passing unit on its own, so this is the only way a "
-        "failure gets retried. With no state filter it selects the problem "
-        "states -- failed, skipped and error; name a state to retry "
-        "something else, including one that passed. Units in flight are "
-        "never selected. A retry always sets the campaign's intent to run, "
-        "whatever its state, so the selected units start at once."
+        "Try units again: nothing re-runs a non-passing unit on its own. "
+        "With no state filter it selects failed, skipped and error units; "
+        "name a state to retry others, even passed. Units in flight are "
+        "never selected. The campaign's intent becomes run, so the units "
+        "start at once."
     )
 )
 def retry_units(
@@ -1038,13 +1038,10 @@ def retry_units(
 @tool(
     description=(
         "Write a complete campaign's evidence bundle, a .tar.gz for an SRU "
-        "bug: SUMMARY.md and units.csv for a reviewer, export.json, every "
-        "attempt's job files, and the raw campaign files. Only a complete "
-        "campaign exports. Every configured secret is replaced by "
-        "<REDACTED:option> in every file. Written under the state "
-        "directory's exports/, never over an existing file. Returns the "
-        "path, the counts, how many jobs were bundled and any job files "
-        "that were missing."
+        "bug: a summary and a units table for a reviewer, every attempt's "
+        "job files, and the raw campaign files, with every configured "
+        "secret replaced by <REDACTED:option>. Only a complete campaign "
+        "exports, never over an existing file."
     )
 )
 def export_campaign(campaign_id: CampaignIdArg) -> ExportCampaignResponse:
@@ -1060,13 +1057,10 @@ def export_campaign(campaign_id: CampaignIdArg) -> ExportCampaignResponse:
 
 @tool(
     description=(
-        "Kill a queued or running behave job, whichever process started "
-        "it. A queued job never starts. Use it for a running job that has "
-        "hung: tox is stopped and allowed to clean up, "
-        "and the job ends interrupted with interruption killed, never as a "
-        "failure; a running campaign records its attempt as interrupted "
-        "and queues the unit again. killed is false when there was nothing "
-        "to stop."
+        "Kill a queued or running job, whichever process started it, such "
+        "as one that hung. tox is stopped and cleans up; the job ends "
+        "interrupted, never failed, and a running campaign queues its unit "
+        "again. killed is false when there was nothing to stop."
     )
 )
 def kill_job(job_id: JobId) -> KillJobResponse:

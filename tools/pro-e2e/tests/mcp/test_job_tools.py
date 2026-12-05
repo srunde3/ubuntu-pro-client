@@ -6,6 +6,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 import pro_e2e.mcp.server as server_module
 from pro_e2e.jobs.adapters import LocalWorkspace
+from pro_e2e.jobs.messages import Failure, Outcome
 from pro_e2e.mcp.server import mcp
 from tests.conftest import (
     UNIT_SCENARIO,
@@ -330,6 +331,78 @@ async def test_mcp_run_job_wait_and_log_flow(monkeypatch, tmp_path):
         )
         (full,) = result_json(full_result)["jobs"]
         assert full["install_from"] == "local"
+
+
+# Longer than any MCP answer shows.
+LONG_MESSAGE = "x" * (server_module.FULL_MESSAGE_CHARS + 1)
+
+
+@pytest.mark.parametrize(
+    "full, chars",
+    [
+        (False, server_module.BRIEF_MESSAGE_CHARS),
+        (True, server_module.FULL_MESSAGE_CHARS),
+    ],
+)
+@pytest.mark.asyncio
+async def test_mcp_job_rows_cut_a_long_failure_message(
+    monkeypatch, tmp_path, full, chars
+):
+    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
+    monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path))
+    launcher = FakeJobLauncher(
+        tmp_path / "jobs",
+        finish_on_launch=dict(
+            outcome=Outcome.FAILED,
+            failures=[
+                Failure(
+                    instance="features/cli/attach.feature:10",
+                    step="Then it works",
+                    status="failed",
+                    message=LONG_MESSAGE,
+                    truncated=False,
+                    traceback="",
+                )
+            ],
+        ),
+    )
+    monkeypatch.setattr(
+        server_module,
+        "_service",
+        make_service(
+            LocalWorkspace(), launcher=launcher, new_job_id=lambda: "job-1"
+        ),
+    )
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool(
+            "run_job",
+            {
+                "feature": "features/cli/attach.feature",
+                "scenario": REAL_UNIT_SCENARIO,
+                "release": "jammy",
+                "machine_type": "lxd-container",
+            },
+        )
+        listed = result_json(
+            await client.call_tool(
+                "list_jobs", {"job_ids": ["job-1"], "full": full}
+            )
+        )
+        waited = result_json(
+            await client.call_tool(
+                "wait_for_job", {"job_id": "job-1", "full": full}
+            )
+        )
+
+    expected = (
+        LONG_MESSAGE[:chars]
+        + "… [truncated: job_errors job-1 shows the rest]",
+        True,
+    )
+    for row in (listed["jobs"][0], waited["job"]):
+        (shown,) = row["failures"]
+        assert (shown["message"], shown["truncated"]) == expected
 
 
 @pytest.mark.asyncio

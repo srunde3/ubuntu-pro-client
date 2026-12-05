@@ -242,7 +242,7 @@ checkout whose feature files define the scope and whose jobs run.
   pool, the units in flight, and the units needing action: one scenario per
   row with its units bucketed by state, which is how a scenario failing on
   every release reads at a glance, or with `group_by=unit` one unit per
-  row. Either list is capped at `problems_limit` (50 over MCP; 2000 from the
+  row. Either list is capped at `problems_limit` (20 over MCP; 2000 from the
   CLI) with `problems_total` and `truncated` alongside. `full` adds the
   scope, the checkout, and for each problem unit what decided it: its
   deciding job's first failing step and message, or the reason the job
@@ -257,7 +257,8 @@ checkout whose feature files define the scope and whose jobs run.
 - `await_campaign_events` -- wait for news, with a cursor.
 - `unit_history` -- every attempt at each selected unit: job, install
   source, timestamps and outcome. How a unit got to where it is, without
-  reading the event stream.
+  reading the event stream. `limit` caps the units (20 over MCP; 200 from
+  the CLI).
 - `retry_units` -- ask for another attempt at units that already had one,
   and set the intent to run.
 - `kill_job` -- kill a job that has hung.

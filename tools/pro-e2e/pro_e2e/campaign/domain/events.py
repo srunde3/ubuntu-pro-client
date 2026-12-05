@@ -10,6 +10,7 @@ from pro_e2e.campaign.domain.records import (
     CampaignState,
     Outcome,
     StringEnum,
+    cut_message,
     scope_size,
     shown_message,
 )
@@ -180,13 +181,18 @@ def unit_event_kind(outcome: str) -> str:
 
 
 def shown_event_data(
-    kind: str, data: dict[str, Any], full: bool, errors_command: str
+    kind: str,
+    data: dict[str, Any],
+    full: bool,
+    errors_command: str,
+    message_chars: int | None = None,
 ) -> dict[str, Any]:
     """An event body as a reader sees it.
 
     Brief, ``campaign.created`` gives the scope's size, not the scope, and
-    each failure has no traceback. Either way a cut message ends by naming
-    ``errors_command``, which shows the rest.
+    each failure has no traceback. ``message_chars`` cuts each failure's
+    message further. Either way a cut message is marked ``truncated`` and
+    ends by naming ``errors_command``, which shows the rest.
     """
     shown = dict(data)
     if kind == EventKind.CAMPAIGN_CREATED and not full:
@@ -195,20 +201,26 @@ def shown_event_data(
     if isinstance(failures, list):
         job_id = str(shown.get("job_id", ""))
         shown["failures"] = [
-            _shown(failure, full, job_id, errors_command)
+            _shown(failure, full, job_id, errors_command, message_chars)
             for failure in failures
         ]
     return shown
 
 
 def _shown(
-    failure: dict[str, Any], full: bool, job_id: str, errors_command: str
+    failure: dict[str, Any],
+    full: bool,
+    job_id: str,
+    errors_command: str,
+    message_chars: int | None,
 ) -> dict[str, Any]:
+    message, truncated = failure["message"], failure["truncated"]
+    if message_chars is not None:
+        message, truncated = cut_message(message, truncated, message_chars)
     shown = {
         **failure,
-        "message": shown_message(
-            failure["message"], failure["truncated"], job_id, errors_command
-        ),
+        "message": shown_message(message, truncated, job_id, errors_command),
+        "truncated": truncated,
     }
     if not full:
         shown.pop("traceback")

@@ -490,6 +490,33 @@ class TestCampaignStatus:
 
         assert {"scope", "repo"}.isdisjoint(status)
 
+    def test_message_chars_cuts_what_decided_a_unit(self, service, store):
+        create(service)
+        ran(store)
+        store.append(
+            "1234567",
+            [
+                FinishedRecord(
+                    unit=UNITS[0],
+                    job_id="job1",
+                    outcome="failed",
+                    at=AT,
+                    failures=(failure("Then it works", WHOLE_MESSAGE),),
+                ),
+            ],
+        )
+
+        status = service.campaign_status(
+            campaign_id="1234567", full=True, message_chars=SHORT_CHARS
+        )
+
+        assert decided_by_job(status)["job1"] == Decided(
+            step="Then it works",
+            message=WHOLE_MESSAGE[:SHORT_CHARS]
+            + "… [truncated: {} job1 shows the rest]".format(ERRORS_COMMAND),
+            truncated=True,
+        )
+
     @pytest.mark.parametrize("group_by", GROUPINGS)
     def test_full_status_says_what_decided_each_problem_unit(
         self, service, store, group_by
@@ -583,6 +610,10 @@ ERRORS_COMMAND = "show-errors"
 
 # A record's excerpt of a message too long to keep whole.
 CUT_MESSAGE = "Expected: <0>"
+
+# Any message, and a cap shorter than it.
+WHOLE_MESSAGE = "Expected: <0>, got: <1>"
+SHORT_CHARS = 8
 
 
 def failure(step, message, truncated=False, traceback=""):
@@ -714,6 +745,24 @@ class TestAwaitEvents:
         assert result.events[0].data["total_units"] == 3
         assert result.events[0].data["install_from"] == "proposed"
         assert result.events[0].data["max_jobs"] == {"lxd": 4}
+
+    def test_a_message_over_message_chars_is_cut_and_marked(
+        self, service, store
+    ):
+        self.failed(service, store, failure("Then it works", WHOLE_MESSAGE))
+
+        result = service.await_events(
+            campaign_id="1234567",
+            kinds=["unit.failed"],
+            message_chars=SHORT_CHARS,
+        )
+
+        (shown,) = result.events[0].data["failures"]
+        assert (shown["message"], shown["truncated"]) == (
+            WHOLE_MESSAGE[:SHORT_CHARS]
+            + "… [truncated: {} job1 shows the rest]".format(ERRORS_COMMAND),
+            True,
+        )
 
     @pytest.mark.parametrize(
         "full, shown, left_out",

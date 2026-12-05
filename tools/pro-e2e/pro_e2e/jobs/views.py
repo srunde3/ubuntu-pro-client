@@ -182,3 +182,34 @@ def job_row(files: JobFiles, full: bool) -> JobRow | FullJobRow:
             for failure in (result.failures if result is not None else [])
         ],
     )
+
+
+def marked_message(message: str, job_id: str, errors_command: str) -> str:
+    """A cut message as a reader sees it: it ends by naming the command
+    that shows the rest."""
+    return "{}… [truncated: {} {} shows the rest]".format(
+        message, errors_command, job_id
+    )
+
+
+def capped_row(
+    row: JobRow | FullJobRow, chars: int, errors_command: str
+) -> JobRow | FullJobRow:
+    """The row with each failure's message cut to at most ``chars``; a cut
+    message is marked ``truncated`` and names ``errors_command``."""
+    failures = [
+        (
+            failure.model_copy(
+                update=dict(
+                    message=marked_message(
+                        failure.message[:chars], row.job_id, errors_command
+                    ),
+                    truncated=True,
+                )
+            )
+            if len(failure.message) > chars
+            else failure
+        )
+        for failure in row.failures
+    ]
+    return row.model_copy(update=dict(failures=failures))

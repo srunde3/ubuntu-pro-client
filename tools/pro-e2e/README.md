@@ -22,7 +22,7 @@ other.
 - `find_scenarios` -- reverse lookup across all features.
   - Optional `release`, `machine_type` and `tag` filters.
   - Returns each match's `feature`, `name`, `line`, `type`, `tags`, required config, and `combo_count`, how many of its combos satisfy the filters; `full` adds those `combos`.
-  - `limit` caps the matches (default 50), with `total` and `truncated` alongside; `limit_clamped` is set when a value above the server max was capped.
+  - `limit` caps the matches (default 20 over MCP, 50 from the CLI), with `total` and `truncated` alongside; `limit_clamped` is set when a value above the server max was capped.
 - `run_job` -- queues one unit to run in the background: one scenario on one release and one machine type.
   - Returns a `job_id` and its `state`: `running` when its pool had a free lane, else `queued` with `queue_position` (1 is next in its pool). A queued job starts by itself when a lane frees; see [How a job runs](#how-a-job-runs).
   - `feature`, `scenario`, `release` and `machine_type` are all required. `scenario` is a scenario's exact name, as `describe_feature` lists it, and the scenario must cover that release and machine type. The job runs that scenario's rows for that combo and no other scenario.
@@ -385,8 +385,10 @@ job's log, under the failing step.
 
 `truncated` says a bounded copy cut `message`; the job's own result keeps
 it whole. A campaign's record of a failure holds at most 2,000 characters
-of its message. A cut message, as the CLI or an MCP tool shows it, ends
-with a marker naming the command that shows the rest:
+of its message, and an MCP answer shows at most 300 characters of each
+message, or 4,000 with `full`; the CLI shows what it reads whole. A cut
+message, as the CLI or an MCP tool shows it, ends with a marker naming the
+command that shows the rest:
 `… [truncated: job_errors <job_id> shows the rest]` over MCP, and
 `pro-e2e job errors <job_id>` in its place from the CLI.
 

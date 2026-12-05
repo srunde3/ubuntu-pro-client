@@ -83,13 +83,20 @@ def campaign_repo(records: Sequence[Record]) -> RepoState:
     return RepoState(**header.repo.as_dict())
 
 
-def decided(record: FinishedRecord | None, errors_command: str) -> Decided:
+def decided(
+    record: FinishedRecord | None,
+    errors_command: str,
+    message_chars: int | None = None,
+) -> Decided:
     """What decided a problem unit: its job's first failing step, or the
-    reason the job gave, or a skipped instance's reason."""
+    reason the job gave, or a skipped instance's reason. ``message_chars``
+    cuts the step's message further."""
     if record is None:
         return Decided()
     if record.failures:
         failure = record.failures[0]
+        if message_chars is not None:
+            failure = failure.cut(message_chars)
         return Decided(
             step=failure.step,
             message=shown_message(
@@ -108,6 +115,7 @@ def problem_view(
     status: UnitHistory,
     decided_by: Mapping[str, FinishedRecord] | None,
     errors_command: str,
+    message_chars: int | None = None,
 ) -> UnitView | DecidedUnitView:
     """A problem unit, with what decided it when ``decided_by`` is given."""
     view = unit_view(status)
@@ -116,7 +124,7 @@ def problem_view(
     return DecidedUnitView(
         **view.model_dump(),
         **decided(
-            decided_by.get(status.job_id or ""), errors_command
+            decided_by.get(status.job_id or ""), errors_command, message_chars
         ).model_dump(),
     )
 
@@ -176,6 +184,7 @@ def scenario_problems(
     statuses: Sequence[UnitHistory],
     decided_by: Mapping[str, FinishedRecord] | None,
     errors_command: str,
+    message_chars: int | None = None,
 ) -> list[ScenarioProblems]:
     """Problem units grouped by scenario, each with what decided it when
     ``decided_by`` is given."""
@@ -195,7 +204,9 @@ def scenario_problems(
                 else DecidedProblemUnit(
                     **unit.model_dump(),
                     **decided(
-                        decided_by.get(status.job_id or ""), errors_command
+                        decided_by.get(status.job_id or ""),
+                        errors_command,
+                        message_chars,
                     ).model_dump(),
                 )
             )
