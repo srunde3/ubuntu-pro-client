@@ -5,6 +5,7 @@ description = "Run ubuntu-pro-client's behave scenarios and campaigns, from a CL
 requires-python = ">=3.10"
 dependencies = [
   "mcp[cli]==1.28.1",
+  "anyio>=4",
   "uvicorn>=0.30.0",
   "behave>=1.2.6",
   "pydantic>=2,<3",

@@ -282,6 +282,39 @@ async def test_mcp_run_job_rejects_cloud_machine_types():
     assert "max_jobs.cloud" in error_text
 
 
+# No job has this id: a refused wait must not get as far as looking.
+UNKNOWN_JOB_ID = "no-such-job"
+
+
+@pytest.mark.asyncio
+async def test_a_wait_beyond_the_server_limit_is_refused():
+    too_long = server_module._settings.poll_timeout + 1
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.call_tool(
+            "wait_for_job",
+            {"job_id": UNKNOWN_JOB_ID, "max_wait_seconds": too_long},
+        )
+
+    assert result_error_text(result) == (
+        "Error executing tool wait_for_job: max_wait_seconds {} exceeds "
+        "this server's limit of {}; a longer wait would outlast the "
+        "client's own request timeout".format(
+            too_long, server_module._settings.poll_timeout
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_wait_for_job_waits_up_to_the_server_limit_by_default():
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.list_tools()
+
+    (wait,) = [tool for tool in result.tools if tool.name == "wait_for_job"]
+    default = wait.inputSchema["properties"]["max_wait_seconds"]["default"]
+    assert default == server_module._settings.poll_timeout
+
+
 def test_main_serves_streamable_http(monkeypatch):
     captured = {}
 

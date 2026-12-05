@@ -1111,6 +1111,7 @@ name = "pro-e2e"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "behave" },
     { name = "mcp", extra = ["cli"] },
     { name = "pydantic" },
@@ -1133,6 +1134,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4" },
     { name = "behave", specifier = ">=1.2.6" },
     { name = "black", marker = "extra == 'lint'", specifier = "==24.3.0" },
     { name = "flake8", marker = "extra == 'lint'" },

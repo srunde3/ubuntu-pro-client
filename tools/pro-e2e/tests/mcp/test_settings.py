@@ -12,7 +12,7 @@ from pro_e2e.mcp.settings import (
 def test_load_settings_defaults():
     settings = load_settings({})
     assert settings == Settings(
-        campaign_poll_timeout=60,
+        poll_timeout=60,
         host="127.0.0.1",
         port=8000,
     )
@@ -77,14 +77,14 @@ def test_load_settings_port_out_of_range_raises():
         load_settings({"PRO_E2E_MCP_PORT": "0"})
 
 
-def test_campaign_poll_timeout_is_configurable():
+def test_poll_timeout_is_configurable():
     settings = load_settings({"PRO_E2E_MCP_POLL_TIMEOUT": "90"})
 
-    assert settings.campaign_poll_timeout == 90
+    assert settings.poll_timeout == 90
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "121", "soon", "1.5"])
-def test_an_unusable_campaign_poll_timeout_is_rejected(value):
+def test_an_unusable_poll_timeout_is_rejected(value):
     # The ceiling exists because the client's own request timeout is the
     # real limit; a value above it would hang rather than return.
     with pytest.raises(ConfigError) as error:

@@ -80,7 +80,7 @@ Only facts are written (the plan, intents, retries, attempts and their outcomes,
 
 ## Process model
 
-- A server process serves MCP over streamable HTTP at `http://PRO_E2E_MCP_HOST:PRO_E2E_MCP_PORT/mcp`. FastMCP runs tool calls on worker threads. Several servers and CLIs may share a state directory.
+- A server process serves MCP over streamable HTTP at `http://PRO_E2E_MCP_HOST:PRO_E2E_MCP_PORT/mcp`. The `@tool` decorator runs each call on a worker thread, because FastMCP would run a sync tool on its event loop, where one waiting call stalls every client. Several servers and CLIs may share a state directory.
 - Nothing long-lived drives jobs. `JobService.reconcile` starts queued jobs on free lanes, under `reconcile.lock`, from files alone. It runs after every tool call (in the `@tool` decorator), every 5 s in the server, after every CLI command, and in a job's own process after it records its result and lets go of its lane.
 - Campaigns have no driver either. `CampaignService.reconcile` brings every campaign up to date -- records ended jobs, queues queueable units up to each campaign's max jobs -- and then reconciles the job queue, all under one hold of `reconcile.lock`. The server and the CLI run it; the job process runs only `JobService.reconcile`, because the job layer knows nothing of campaigns. Any number of campaigns run at once.
 - `mcp/server.py` holds one `JobService` and one `JsonlCampaignStore`, shared so a reader waiting for events is woken by this process's appends. `CampaignService` is built per call, with `campaign_jobs()` as its job runner. Nothing about a job or a campaign is held in memory.

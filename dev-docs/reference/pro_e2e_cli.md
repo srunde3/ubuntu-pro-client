@@ -116,7 +116,10 @@ Each takes a `JOB_ID`.
 
 * `job wait JOB_ID`: Wait for the job to end. A wait that runs out returns
   the job as it stands, with `timed_out: true`. `--max-wait SECONDS` and
-  `--interval SECONDS` default to `1800` and `5`.
+  `--interval SECONDS` default to `1800` and `5`. The `wait_for_job` tool
+  caps its wait at the server's `PRO_E2E_MCP_POLL_TIMEOUT`, because an MCP
+  client gives up on a request after its own timeout; the command has no
+  such limit.
 * `job errors JOB_ID`: What went wrong, from the job's log.
 * `job logs JOB_ID`: Part of the job's log, every line numbered. `--lines N`
   (default `100`), `--start N`, `--pattern REGEX` and `--context N` (default

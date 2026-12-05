@@ -36,7 +36,8 @@ other.
   - One `JobSummary` per job, most recently queued first -- the same shape `wait_for_job` returns for one job.
   - Optional `job_ids`, `feature`, `scenario` (exact name), `release`, `machine_type`, and `state` filters; `limit` caps the jobs listed, with `total` and `truncated` alongside. `limit` must be positive; values above the server max are capped, with `limit_clamped` set.
 - `wait_for_job` -- waits for a queued or running job to end.
-  - Returns the job's `JobSummary` (plus `returncode` and artifact paths) with `state` `finished` and its result, or `interrupted` (with `interruption` `killed` or `died`). If the wait runs out first, it returns the job as it stands, `queued` or `running`, with `timed_out: true`.
+  - Returns the job's `JobSummary` (plus `returncode` and artifact paths) with `state` `finished` and its result, or `interrupted` (with `interruption` `killed` or `died`). If the wait runs out first, it returns the job as it stands, `queued` or `running`, with `timed_out: true`; call it again to keep waiting.
+  - `max_wait_seconds` defaults to the server's `PRO_E2E_MCP_POLL_TIMEOUT`, and a longer wait is rejected; see [Environment variables](#environment-variables).
 - `job_errors` -- what went wrong in a job, from its log: every traceback, hook error and failed assertion in the order they happened, each with its line range, the failing step above it, and the exception raised.
   - The first region is usually the cause and later ones its consequences; `errors` is capped with `errors_total` alongside, long regions and lines are elided.
   - `finished` says whether behave reached its summary; `summary` is that block; `tail` and `log_path` are there when the parser has nothing to say (a tox or pip failure before behave, a killed job).
@@ -127,7 +128,8 @@ What the jobs need, such as a contract token, goes in the checkout's
 
 It listens on `http://127.0.0.1:8000/mcp`; `PRO_E2E_MCP_HOST` and
 `PRO_E2E_MCP_PORT` change the address, and `/healthz` answers
-`{"status": "ok"}`. It finds the checkout it runs from on its own. Set `UBUNTU_PRO_CLIENT_REPO` to serve a different
+`{"status": "ok"}`. Each tool call runs on a worker thread of its own, so a
+call that waits holds up only its own caller. It finds the checkout it runs from on its own. Set `UBUNTU_PRO_CLIENT_REPO` to serve a different
 checkout.
 
 Then point an MCP client at it. For Claude Code:
@@ -201,10 +203,12 @@ The server reads these at startup:
 
 - `PRO_E2E_MCP_HOST`: host to bind. Defaults to `127.0.0.1`.
 - `PRO_E2E_MCP_PORT`: port to bind. Defaults to `8000`.
-- `PRO_E2E_MCP_POLL_TIMEOUT`: longest wait `await_campaign_events` may be
-  asked for, in seconds. Defaults to `60`, and must be between 1 and 120 --
-  the real ceiling is the MCP client's own request timeout, which varies per
-  host. A call asking for longer is rejected rather than quietly shortened.
+- `PRO_E2E_MCP_POLL_TIMEOUT`: longest wait `wait_for_job` and
+  `await_campaign_events` may be asked for, in seconds, and how long
+  `wait_for_job` waits by default. Defaults to `60`, and must be between 1
+  and 120 -- the real ceiling is the MCP client's own request timeout, which
+  varies per host. A call asking for longer is rejected rather than quietly
+  shortened.
 - `UBUNTU_PRO_CLIENT_REPO`: the checkout the server serves, and the default
   `repo_root`. Defaults to the checkout the server runs from.
 - `PRO_E2E_STATE_DIR`: where everything is written -- the config, job

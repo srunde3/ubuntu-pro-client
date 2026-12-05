@@ -38,16 +38,17 @@ REMOVED_ENV_VARS: dict[str, str] = {
 }
 
 
-CAMPAIGN_POLL_TIMEOUT_ENV_VAR = "PRO_E2E_MCP_POLL_TIMEOUT"
+POLL_TIMEOUT_ENV_VAR = "PRO_E2E_MCP_POLL_TIMEOUT"
 
 
-# How long await_campaign_events may hold a request open. The real ceiling
-# is the client's own request timeout, which varies per host and is not ours
-# to set, so this is configurable and capped conservatively.
-DEFAULT_CAMPAIGN_POLL_TIMEOUT = 60
+# How long a waiting tool (wait_for_job, await_campaign_events) may hold a
+# request open. The real ceiling is the client's own request timeout, which
+# varies per host and is not ours to set, so this is configurable and capped
+# conservatively.
+DEFAULT_POLL_TIMEOUT = 60
 
 
-MAX_CAMPAIGN_POLL_TIMEOUT = 120
+MAX_POLL_TIMEOUT = 120
 
 
 class ConfigError(Exception):
@@ -58,7 +59,7 @@ class ConfigError(Exception):
 class Settings:
     """Validated server settings parsed once at startup."""
 
-    campaign_poll_timeout: int
+    poll_timeout: int
     host: str
     port: int
 
@@ -70,7 +71,7 @@ def load_settings(environ: Mapping[str, str]) -> Settings:
     """
     _reject_removed(environ)
     return Settings(
-        campaign_poll_timeout=_parse_campaign_poll_timeout(environ),
+        poll_timeout=_parse_poll_timeout(environ),
         host=environ.get(HOST_ENV_VAR, "").strip() or _DEFAULT_HOST,
         port=_parse_port(environ),
     )
@@ -93,23 +94,23 @@ def ignored_behave_settings(environ: Mapping[str, str]) -> list[str]:
     )
 
 
-def _parse_campaign_poll_timeout(environ: Mapping[str, str]) -> int:
-    raw = environ.get(CAMPAIGN_POLL_TIMEOUT_ENV_VAR, "").strip()
+def _parse_poll_timeout(environ: Mapping[str, str]) -> int:
+    raw = environ.get(POLL_TIMEOUT_ENV_VAR, "").strip()
     if not raw:
-        return DEFAULT_CAMPAIGN_POLL_TIMEOUT
+        return DEFAULT_POLL_TIMEOUT
 
     try:
         value = int(raw)
     except ValueError:
         raise ConfigError(
-            f"{CAMPAIGN_POLL_TIMEOUT_ENV_VAR} must be an integer "
-            f"between 1 and {MAX_CAMPAIGN_POLL_TIMEOUT}, got {raw!r}"
+            f"{POLL_TIMEOUT_ENV_VAR} must be an integer "
+            f"between 1 and {MAX_POLL_TIMEOUT}, got {raw!r}"
         )
 
-    if not 0 < value <= MAX_CAMPAIGN_POLL_TIMEOUT:
+    if not 0 < value <= MAX_POLL_TIMEOUT:
         raise ConfigError(
-            f"{CAMPAIGN_POLL_TIMEOUT_ENV_VAR} must be an integer "
-            f"between 1 and {MAX_CAMPAIGN_POLL_TIMEOUT}, got {raw!r}"
+            f"{POLL_TIMEOUT_ENV_VAR} must be an integer "
+            f"between 1 and {MAX_POLL_TIMEOUT}, got {raw!r}"
         )
 
     return value

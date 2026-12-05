@@ -2,6 +2,7 @@
 """
 
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,8 @@ from mcp.shared.memory import create_connected_server_and_client_session
 import pro_e2e.mcp.server as server_module
 from pro_e2e.mcp.server import mcp
 from tests.conftest import result_json
+
+JOB_TIMEOUT_SECONDS = 1800
 
 
 @pytest.mark.e2e
@@ -53,16 +56,20 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
         assert running_jobs[job_id]["machine_type"] == "lxd-container"
 
         completed_payload = None
+        deadline = time.monotonic() + JOB_TIMEOUT_SECONDS
         try:
-            status_result = await client.call_tool(
-                "wait_for_job",
-                {
-                    "job_id": job_id,
-                    "max_wait_seconds": 1800,
-                    "poll_interval_seconds": 5,
-                },
-            )
-            completed_payload = result_json(status_result)
+            # Each wait lasts at most the server's poll timeout.
+            while True:
+                completed_payload = result_json(
+                    await client.call_tool(
+                        "wait_for_job",
+                        {"job_id": job_id, "poll_interval_seconds": 5},
+                    )
+                )
+                if not completed_payload.get("timed_out"):
+                    break
+                if time.monotonic() >= deadline:
+                    break
         finally:
             # A job that outlives the test holds an LXD instance.
             await client.call_tool("kill_job", {"job_id": job_id})

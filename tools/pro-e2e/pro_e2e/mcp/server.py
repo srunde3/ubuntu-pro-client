@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Callable
 
+import anyio.to_thread
 from mcp.server import FastMCP
 from mcp.server.fastmcp.server import Settings as FastMCPSettings
 from mcp.types import TextContent
@@ -61,7 +62,6 @@ from pro_e2e.jobs.domain.limits import (
     DEFAULT_LOG_LINES,
     DEFAULT_RESULTS_LIMIT,
     DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
-    DEFAULT_WAIT_TIMEOUT_SECONDS,
 )
 from pro_e2e.jobs.domain.pools import MAX_WSL_JOBS, Pool
 from pro_e2e.jobs.messages import (
@@ -123,17 +123,25 @@ def tool(**kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
 
     Every call ends with a reconcile, whatever the tool, so queued jobs
     start as soon as anyone is talking to the server.
+
+    FastMCP calls a sync tool on its event loop, so one blocking call would
+    stall every client. The tool and its reconcile run on a worker thread.
     """
 
     def register(fn: Callable[..., Any]) -> Callable[..., Any]:
-        @functools.wraps(fn)
-        def as_text(*args: Any, **kw: Any) -> TextContent:
+        def call(*args: Any, **kw: Any) -> TextContent:
             try:
                 return TextContent(
                     type="text", text=fn(*args, **kw).model_dump_json()
                 )
             finally:
                 _reconcile_quietly()
+
+        @functools.wraps(fn)
+        async def as_text(*args: Any, **kw: Any) -> TextContent:
+            return await anyio.to_thread.run_sync(
+                functools.partial(call, *args, **kw)
+            )
 
         return mcp.tool(structured_output=False, **kwargs)(as_text)
 
@@ -237,6 +245,19 @@ def create_service() -> JobService:
         now_utc=_utc_timestamp,
         new_job_id=lambda: uuid.uuid4().hex[:8],
     )
+
+
+def _refuse_a_long_wait(parameter: str, seconds: int) -> None:
+    """Refuse a wait longer than the server's poll timeout: the client's
+    own request timeout could cut it off. Refused, not shortened, so the
+    caller learns the limit."""
+    if seconds > _settings.poll_timeout:
+        raise ValueError(
+            "{} {} exceeds this server's limit of {}; a longer wait would "
+            "outlast the client's own request timeout".format(
+                parameter, seconds, _settings.poll_timeout
+            )
+        )
 
 
 def _reconcile_quietly() -> None:
@@ -541,19 +562,27 @@ def job_results(
         "with recent output when it ended without a result, with "
         "interruption killed or died (its process "
         "died: a crash or a reboot); or, if the wait runs out first, the "
-        "job as it stands (queued or running) with timed_out true."
+        "job as it stands (queued or running) with timed_out true; call "
+        "it again to keep waiting."
     )
 )
 def wait_for_job(
     job_id: JobId,
     max_wait_seconds: Annotated[
         int,
-        Field(description="How long to poll before returning with timed_out."),
-    ] = DEFAULT_WAIT_TIMEOUT_SECONDS,
+        Field(
+            description=(
+                "How long to poll before returning with timed_out. "
+                "Defaults to the server's PRO_E2E_MCP_POLL_TIMEOUT; above "
+                "it the call is rejected rather than quietly shortened."
+            )
+        ),
+    ] = _settings.poll_timeout,
     poll_interval_seconds: Annotated[
         float, Field(description="Delay between internal status checks.")
     ] = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
 ) -> JobStatusResult:
+    _refuse_a_long_wait("max_wait_seconds", max_wait_seconds)
     return _service.wait_for_job(
         job_id,
         max_wait_seconds,
@@ -951,13 +980,7 @@ def await_campaign_events(
         ),
     ] = MAX_EVENT_ERROR_CHARS,
 ) -> AwaitEventsResponse:
-    if timeout_seconds > _settings.campaign_poll_timeout:
-        raise ValueError(
-            "timeout_seconds {} exceeds this server's limit of {}; a longer "
-            "wait would outlast the client's own request timeout".format(
-                timeout_seconds, _settings.campaign_poll_timeout
-            )
-        )
+    _refuse_a_long_wait("timeout_seconds", timeout_seconds)
     return campaign_service().await_events(
         campaign_id=campaign_id,
         since_seq=since_seq,
