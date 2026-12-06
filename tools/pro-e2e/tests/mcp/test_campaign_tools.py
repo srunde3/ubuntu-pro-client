@@ -260,6 +260,42 @@ async def test_campaign_status_filters_by_release(repo):
     assert "units" not in payload
 
 
+# A new campaign's two units are both unattempted: a unit in any of the
+# named states is selected.
+ANY_OF_THE_STATES = [
+    (["passed", "unattempted"], 2),
+    (["passed", "failed"], 0),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("states, selected", ANY_OF_THE_STATES)
+async def test_campaign_status_counts_units_in_any_of_the_states(
+    repo, states, selected
+):
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool("create_campaign", {"campaign_id": "1234567"})
+        result = await client.call_tool(
+            "campaign_status", {"campaign_id": "1234567", "states": states}
+        )
+
+    assert result_json(result)["counts"]["unattempted"] == selected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("states, selected", ANY_OF_THE_STATES)
+async def test_unit_history_lists_units_in_any_of_the_states(
+    repo, states, selected
+):
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool("create_campaign", {"campaign_id": "1234567"})
+        result = await client.call_tool(
+            "unit_history", {"campaign_id": "1234567", "states": states}
+        )
+
+    assert len(result_json(result)["units"]) == selected
+
+
 @pytest.mark.asyncio
 async def test_full_campaign_status_adds_the_scope(repo):
     async with create_connected_server_and_client_session(mcp) as client:
@@ -716,6 +752,20 @@ async def test_retry_units_requeues_a_failure(repo, jobs):
     # One lane: the first retry is queued, the second waits for it.
     assert retried["state"] == "running"
     assert retried["intent"] == "run"
+
+
+@pytest.mark.asyncio
+async def test_retry_units_retries_units_in_any_of_the_named_states(
+    repo, jobs
+):
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool("create_campaign", {"campaign_id": "1234567"})
+        result = await client.call_tool(
+            "retry_units",
+            {"campaign_id": "1234567", "states": ["passed", "unattempted"]},
+        )
+
+    assert result_json(result)["retried"] == 2
 
 
 @pytest.mark.asyncio

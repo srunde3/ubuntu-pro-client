@@ -42,6 +42,11 @@ tool, with the same response shape:
 `campaign units` has no tool. `config set` and `config unset` have no tool,
 because only the user changes the config. `mcp` starts the server; see [mcp](#mcp).
 
+A tool parameter that takes several values has a plural name, and its command
+takes the values as a repeatable flag of the singular name: the tool's
+`states` is `--state failed --state error`. When the values are what the
+command acts on, they are its arguments: `job wait JOB_ID...`.
+
 Every command prints one JSON document to stdout and exits `0`;
 `campaign units` and `campaign history` also take `--format csv`. An invalid
 argument, an unknown value, a missing job or campaign, or an unreadable file

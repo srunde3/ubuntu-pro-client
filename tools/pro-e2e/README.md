@@ -63,7 +63,7 @@ list, and the error names the tool that lists the valid values:
   checkout's feature files have, and the scenarios of the features in scope.
 - `campaign_status`, `unit_history` and `retry_units` take a `feature`,
   `scenario`, `release` or `machine_type` that some unit of the campaign
-  has, and the unit states.
+  has, and `states`, a list of unit states, of which a unit may be in any.
 
 Campaign tools are listed under [Campaigns](#campaigns).
 

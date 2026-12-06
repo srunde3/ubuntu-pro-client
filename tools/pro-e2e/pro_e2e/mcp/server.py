@@ -805,7 +805,7 @@ def campaign_status(
     scenario: Annotated[
         str, Field(default="", description="Only this exact scenario name.")
     ] = "",
-    state: Annotated[
+    states: Annotated[
         list[str],
         Field(
             description=(
@@ -842,7 +842,7 @@ def campaign_status(
             scenario=(scenario,) if scenario else (),
             release=(release,) if release else (),
             machine_type=(machine_type,) if machine_type else (),
-            state=tuple(state),
+            state=tuple(states),
         ),
         group_by=group_by.value,
         problems_limit=problems_limit,
@@ -869,7 +869,7 @@ def unit_history(
     scenario: Annotated[
         str, Field(default="", description="Only this exact scenario name.")
     ] = "",
-    state: Annotated[
+    states: Annotated[
         list[str],
         Field(
             description=(
@@ -893,7 +893,7 @@ def unit_history(
             scenario=(scenario,) if scenario else (),
             release=(release,) if release else (),
             machine_type=(machine_type,) if machine_type else (),
-            state=tuple(state),
+            state=tuple(states),
         ),
         limit=limit,
     )
@@ -1009,8 +1009,8 @@ def await_campaign_events(
 @tool(
     description=(
         "Try units again: nothing re-runs a non-passing unit on its own. "
-        "With no state filter it selects failed, skipped and error units; "
-        "name a state to retry others, even passed. Units in flight are "
+        "With no states it selects failed, skipped and error units; name "
+        "states to retry others, even passed. Units in flight are "
         "never selected. The campaign's intent becomes run, so the units "
         "start at once."
     )
@@ -1025,7 +1025,7 @@ def retry_units(
     scenario: Annotated[
         str, Field(default="", description="Only this exact scenario name.")
     ] = "",
-    state: Annotated[
+    states: Annotated[
         list[str],
         Field(
             description=(
@@ -1051,7 +1051,7 @@ def retry_units(
             scenario=(scenario,) if scenario else (),
             release=(release,) if release else (),
             machine_type=(machine_type,) if machine_type else (),
-            state=tuple(state),
+            state=tuple(states),
         ),
         reason=reason,
     )
