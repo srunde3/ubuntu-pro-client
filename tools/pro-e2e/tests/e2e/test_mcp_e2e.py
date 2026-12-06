@@ -32,17 +32,18 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
 
     async with create_connected_server_and_client_session(mcp) as client:
         start_result = await client.call_tool(
-            "run_job",
+            "run_jobs",
             {
                 "feature": "features/cli/attach.feature",
                 "scenario": "Attach command with json output",
-                "release": "noble",
-                "machine_type": "lxd-container",
+                "combos": [
+                    {"release": "noble", "machine_type": "lxd-container"}
+                ],
             },
         )
-        start_payload = result_json(start_result)
-        assert start_payload["state"] == "running"
-        job_id = start_payload["job_id"]
+        (started,) = result_json(start_result)["jobs"]
+        assert started["state"] == "running"
+        job_id = started["job_id"]
 
         jobs_while_running = await client.call_tool("list_jobs", {})
         running_jobs = {
@@ -62,8 +63,8 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
             while True:
                 completed_payload = result_json(
                     await client.call_tool(
-                        "wait_for_job",
-                        {"job_id": job_id, "poll_interval_seconds": 5},
+                        "wait_for_jobs",
+                        {"job_ids": [job_id], "poll_interval_seconds": 5},
                     )
                 )
                 if not completed_payload["timed_out"]:
@@ -75,7 +76,7 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
             await client.call_tool("kill_job", {"job_id": job_id})
 
         assert completed_payload is not None
-        completed = completed_payload["job"]
+        (completed,) = completed_payload["jobs"]
         assert completed["state"] == "finished"
         assert completed["outcome"] in ("passed", "failed")
 

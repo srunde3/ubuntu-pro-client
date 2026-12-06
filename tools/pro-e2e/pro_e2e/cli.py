@@ -70,7 +70,7 @@ from pro_e2e.jobs.domain.limits import (
     DEFAULT_WAIT_TIMEOUT_SECONDS,
 )
 from pro_e2e.jobs.domain.pools import Pool
-from pro_e2e.jobs.messages import JobState
+from pro_e2e.jobs.messages import Combo, JobState, WaitUntil
 from pro_e2e.jobs.service import JobService, JobServiceError, UnknownJobError
 
 Output = BaseModel | Iterator[BaseModel]
@@ -212,18 +212,21 @@ def _command_dimension_list(args: argparse.Namespace) -> BaseModel:
 
 def _command_job_run(args: argparse.Namespace) -> BaseModel:
     service = _jobs(args)
-    started = service.run_job(
+    started = service.run_jobs(
         args.feature,
         args.scenario,
-        args.release,
-        args.machine_type,
+        [Combo(release=args.release, machine_type=args.machine_type)],
         repo_root=str(_repo_root(args)),
         install_from=args.install_from,
     )
     if not args.wait:
         return started
-    return service.wait_for_job(
-        started.job_id, args.max_wait, args.interval, args.full
+    return service.wait_for_jobs(
+        [job.job_id for job in started.jobs],
+        WaitUntil.ALL,
+        args.max_wait,
+        args.interval,
+        args.full,
     )
 
 
@@ -241,8 +244,12 @@ def _command_job_list(args: argparse.Namespace) -> BaseModel:
 
 
 def _command_job_wait(args: argparse.Namespace) -> BaseModel:
-    return _jobs(args).wait_for_job(
-        args.job_id, args.max_wait, args.interval, args.full
+    return _jobs(args).wait_for_jobs(
+        args.job_id,
+        WaitUntil(args.until),
+        args.max_wait,
+        args.interval,
+        args.full,
     )
 
 
@@ -381,7 +388,7 @@ def _command_config(args: argparse.Namespace) -> BaseModel:
         return service.set_config(args.key, value)
     if args.action == "unset":
         return service.set_config(args.key, None)
-    return service.config_view()
+    return service.show_config()
 
 
 def _reconcile(args: argparse.Namespace) -> None:
@@ -656,8 +663,20 @@ def _add_job_commands(subparsers: Any) -> None:
     listed.add_argument("--limit", type=int, default=DEFAULT_JOB_LIST_LIMIT)
     _add_full(listed)
 
+    wait = _verb(
+        jobs, "wait", "wait for any or all jobs to end", _command_job_wait
+    )
+    wait.add_argument("job_id", metavar="JOB_ID", nargs="+")
+    wait.add_argument(
+        "--until",
+        choices=[until.value for until in WaitUntil],
+        default=WaitUntil.ALL.value,
+        help="return once every job has ended, or once one has",
+    )
+    _add_wait(wait)
+    _add_full(wait)
+
     for name, help_text, handler in (
-        ("wait", "wait for a job to end", _command_job_wait),
         (
             "errors",
             "what went wrong in a job, from its log",
@@ -668,9 +687,6 @@ def _add_job_commands(subparsers: Any) -> None:
     ):
         verb = _verb(jobs, name, help_text, handler)
         verb.add_argument("job_id", metavar="JOB_ID")
-        if name == "wait":
-            _add_wait(verb)
-            _add_full(verb)
         if name == "logs":
             verb.add_argument("--lines", type=int, default=DEFAULT_LOG_LINES)
             verb.add_argument("--pattern", help="a regex to search for")

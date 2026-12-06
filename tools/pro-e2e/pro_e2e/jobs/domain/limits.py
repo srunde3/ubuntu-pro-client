@@ -23,6 +23,11 @@ DEFAULT_WAIT_POLL_INTERVAL_SECONDS = 5.0
 DEFAULT_JOB_LIST_LIMIT = 20
 
 
+# The most jobs one call starts or waits for. A scenario covers at most a
+# few dozen combos.
+MAX_JOBS_PER_CALL = 50
+
+
 MAX_JOB_LIST_LIMIT = 500
 
 

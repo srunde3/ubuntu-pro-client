@@ -205,6 +205,11 @@ class JobResultStore(Protocol):
         """Queue the job: write what it is to run, once."""
         ...
 
+    def discard(self, job_id: str) -> None:
+        """Remove a job that was never launched, and everything it wrote:
+        for a call refused after some of its jobs were prepared."""
+        ...
+
     def read_record(self, job_id: str) -> JobRecord | None:
         """Return the job's launch record, or None before it launched.
         Raises UnreadableJobFileError if the record cannot be read."""

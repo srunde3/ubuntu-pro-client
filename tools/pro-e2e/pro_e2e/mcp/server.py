@@ -58,9 +58,12 @@ from pro_e2e.jobs.domain.limits import (
     DEFAULT_LOG_CONTEXT,
     DEFAULT_LOG_LINES,
     DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
+    MAX_JOBS_PER_CALL,
 )
 from pro_e2e.jobs.domain.pools import MAX_WSL_JOBS, Pool
 from pro_e2e.jobs.messages import (
+    Combo,
+    ConfigResponse,
     DescribeFeatureResponse,
     ErrorsResponse,
     FindScenariosResponse,
@@ -71,8 +74,9 @@ from pro_e2e.jobs.messages import (
     ListFeaturesResponse,
     ListJobsResponse,
     LogsResponse,
-    RunJobResponse,
-    WaitForJobResponse,
+    RunJobsResponse,
+    WaitForJobsResponse,
+    WaitUntil,
 )
 from pro_e2e.jobs.service import JobService, JobServiceError, UnknownJobError
 from pro_e2e.jobs.views import capped_row
@@ -228,7 +232,7 @@ RepoRoot = Annotated[
 ]
 JobId = Annotated[
     str,
-    Field(description=("A job_id returned by run_job or list_jobs.")),
+    Field(description=("A job_id returned by run_jobs or list_jobs.")),
 ]
 ReleaseFilter = Annotated[
     str,
@@ -414,7 +418,7 @@ def list_features(
     description=(
         "A feature's scenarios, each with the (release, machine_type) "
         "combos it runs on and the config options it requires: where to "
-        "pick a unit for run_job or create_campaign. full adds each "
+        "pick a unit for run_jobs or create_campaign. full adds each "
         "outline's Examples rows with their lines and cells. feature is a "
         "path from list_features."
     )
@@ -445,7 +449,7 @@ def list_dimensions(repo_root: RepoRoot = "") -> ListDimensionsResponse:
         "Which scenarios run on a release, machine_type or tag, across "
         "every feature. combo_count says how many of a scenario's combos "
         "match; full lists them. Narrow the filters rather than raising "
-        "limit. Next: describe_feature or run_job."
+        "limit. Next: describe_feature or run_jobs."
     )
 )
 def find_scenarios(
@@ -476,17 +480,19 @@ def find_scenarios(
 
 @tool(
     description=(
-        "Run one unit -- one scenario on one release and machine type -- in"
-        " the background; returns its job_id at once. scenario is an exact "
-        "name from describe_feature that covers the combo. Each machine "
-        "type draws on a pool (lxd, cloud, wsl): with no free lane the job "
-        "is queued (queue_position 1 is next) and starts by itself. A pool "
-        "whose max jobs is 0 is disabled (cloud is by default); only the "
-        "user changes max jobs. install_from 'proposed' tests the -proposed"
-        " pocket. Next: wait_for_job."
+        "Run units -- one scenario on each given release and machine type "
+        "-- in the background, one job per combo; returns each job_id at "
+        "once. scenario is an exact name from describe_feature that covers "
+        "every combo. Every combo is checked first: one bad combo refuses "
+        "the call, naming it, and no job is queued. Each machine type draws"
+        " on a pool (lxd, cloud, wsl): with no free lane a job is queued "
+        "(queue_position 1 is next) and starts by itself. A pool whose max "
+        "jobs is 0 is disabled (cloud is by default); only the user changes"
+        " max jobs. install_from 'proposed' tests the -proposed pocket. "
+        "Next: wait_for_jobs."
     )
 )
-def run_job(
+def run_jobs(
     feature: Annotated[
         str, Field(description="A path returned by list_features.")
     ],
@@ -494,29 +500,22 @@ def run_job(
         str,
         Field(description="A scenario's exact name, from describe_feature."),
     ],
-    release: Annotated[
-        str, Field(description="One release the scenario covers.")
-    ],
-    machine_type: Annotated[
-        str,
+    combos: Annotated[
+        list[Combo],
         Field(
             description=(
-                "One machine type the scenario covers. lxd-container and "
-                "lxd-vm use the lxd pool, aws.*/gcp.*/azure.* the cloud "
-                "pool, wsl the wsl pool."
+                "The releases and machine types to run the scenario on, one"
+                " job each, at most {}. lxd-container and lxd-vm use the "
+                "lxd pool, aws.*/gcp.*/azure.* the cloud pool, wsl the wsl "
+                "pool.".format(MAX_JOBS_PER_CALL)
             )
         ),
     ],
     repo_root: RepoRoot = "",
     install_from: InstallFromArg = InstallFrom.LOCAL,
-) -> RunJobResponse:
-    return _service.run_job(
-        feature,
-        scenario,
-        release,
-        machine_type,
-        repo_root,
-        install_from,
+) -> RunJobsResponse:
+    return _service.run_jobs(
+        feature, scenario, combos, repo_root, install_from
     )
 
 
@@ -587,16 +586,34 @@ def list_jobs(
 
 @tool(
     description=(
-        "Wait for a job to end; returns its list_jobs row. With timed_out "
-        "the job is still going: call again. An interrupted job established"
-        " nothing: run it again. A skipped instance usually needs a config "
-        "option the checkout lacks (a scenario's requires_config in "
-        "describe_feature); only the user sets it, with pro-e2e config set "
+        "Wait until any or all of the jobs have ended; returns each one's "
+        "list_jobs row. A job that had already ended counts, so pass only "
+        "the jobs still open. With timed_out the jobs are still going: call"
+        " again. An interrupted job established nothing: run it again. A "
+        "skipped instance usually needs a config option the checkout lacks"
+        " (a scenario's requires_config in describe_feature, against "
+        "show_config); only the user sets it, with pro-e2e config set "
         "behave.<option>. Next: job_errors for a failure."
     )
 )
-def wait_for_job(
-    job_id: JobId,
+def wait_for_jobs(
+    job_ids: Annotated[
+        list[str],
+        Field(
+            description=(
+                "Jobs from run_jobs or list_jobs, at most {}. An unknown "
+                "one refuses the call.".format(MAX_JOBS_PER_CALL)
+            )
+        ),
+    ],
+    until: Annotated[
+        WaitUntil,
+        Field(
+            description=(
+                "all: return once every job has ended. any: once one has."
+            )
+        ),
+    ] = WaitUntil.ALL,
     max_wait_seconds: Annotated[
         int,
         Field(
@@ -611,15 +628,18 @@ def wait_for_job(
         float, Field(description="Delay between internal status checks.")
     ] = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     full: FullArg = False,
-) -> WaitForJobResponse:
+) -> WaitForJobsResponse:
     _refuse_a_long_wait("max_wait_seconds", max_wait_seconds)
-    waited = _service.wait_for_job(
-        job_id,
+    waited = _service.wait_for_jobs(
+        job_ids,
+        until,
         max_wait_seconds,
         poll_interval_seconds,
         full,
     )
-    return waited.model_copy(update=dict(job=_capped(waited.job, full)))
+    return waited.model_copy(
+        update=dict(jobs=[_capped(row, full) for row in waited.jobs])
+    )
 
 
 @tool(
@@ -1069,6 +1089,18 @@ def export_campaign(campaign_id: CampaignIdArg) -> ExportCampaignResponse:
 )
 def kill_job(job_id: JobId) -> KillJobResponse:
     return _service.kill_job(job_id)
+
+
+@tool(
+    description=(
+        "The checkout's config, which every job runs with: each pool's max "
+        "jobs and busy lanes, and the behave options set, each secret shown"
+        " as <set>. Read-only: only the user changes it, with pro-e2e "
+        "config set. A scenario's requires_config names options it needs."
+    )
+)
+def show_config() -> ConfigResponse:
+    return _service.show_config()
 
 
 def _reconcile_forever() -> None:

@@ -324,13 +324,18 @@ class FindScenariosResponse(BaseModel):
     limit_clamped: bool = False
 
 
-class RunJobResponse(BaseModel):
+class StartedJob(BaseModel):
     """A job, queued and started at once when its pool had a free lane."""
 
     job_id: str = ""
     state: JobState = JobState.QUEUED
     queue_position: int | None = None
-    message: str = ""
+
+
+class RunJobsResponse(BaseModel):
+    """The jobs one call queued, one per combo, in the order given."""
+
+    jobs: list[StartedJob] = []
 
 
 class _JobFields(BaseModel):
@@ -461,11 +466,19 @@ class ListJobsResponse(BaseModel):
     limit_clamped: bool = False
 
 
-class WaitForJobResponse(BaseModel):
-    """A job as it stands when it ended, or when the wait ran out, which
+class WaitUntil(str, Enum):
+    """When a wait for several jobs returns."""
+
+    ANY = "any"
+    ALL = "all"
+
+
+class WaitForJobsResponse(BaseModel):
+    """Each job as it stands when the wait ended, in the order given:
+    because any or all had ended, or because the wait ran out, which
     ``timed_out`` says."""
 
-    job: JobRow | FullJobRow
+    jobs: list[JobRow | FullJobRow] = []
     timed_out: bool = False
 
 

@@ -24,7 +24,7 @@ from pro_e2e.jobs.domain.jobs import Invocation, Stopping
 from pro_e2e.jobs.domain.logs import LogDigest
 from pro_e2e.jobs.domain.pools import DEFAULT_MAX_JOBS
 from pro_e2e.jobs.domain.results import killed_result
-from pro_e2e.jobs.messages import JobResult, Outcome, RepoState
+from pro_e2e.jobs.messages import Combo, JobResult, Outcome, RepoState
 from pro_e2e.jobs.service import JobService
 
 
@@ -43,7 +43,7 @@ def fresh_campaign_store(monkeypatch):
 
 
 # One scenario covering every pool, so a test can start a job on any of
-# them. Its name and combos are what run_job must be given.
+# them. Its name and combos are what run_jobs must be given.
 UNIT_SCENARIO = "Attach command"
 
 
@@ -559,3 +559,15 @@ class FakeBundleWriter:
         self.output, self.top, self.markers = output, top, markers
         self.entries = {entry.name: entry for entry in entries}
         return []
+
+
+def run_one(service, feature, scenario, release, machine_type, **kwargs):
+    """Start one job, as ``pro-e2e job run`` does: ``run_jobs`` with one
+    combo. Returns that job."""
+    (job,) = service.run_jobs(
+        feature,
+        scenario,
+        [Combo(release=release, machine_type=machine_type)],
+        **kwargs,
+    ).jobs
+    return job

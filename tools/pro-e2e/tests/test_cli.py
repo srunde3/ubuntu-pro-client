@@ -16,6 +16,7 @@ from pro_e2e.campaign.domain.records import (
 from pro_e2e.cli import main
 from pro_e2e.jobs.adapters import FileConfigStore, LocalJobResultStore
 from pro_e2e.jobs.domain.config import CheckoutConfig
+from pro_e2e.jobs.domain.results import killed_result
 from pro_e2e.jobs.messages import JobRequest
 
 pytestmark = pytest.mark.integration
@@ -842,6 +843,74 @@ class TestJobs:
             (row["job_id"], row["state"], row["error"])
             for row in listed["jobs"]
         ] == [(JOB_ID, "unreadable", "result: not a JSON object")]
+
+
+def open_and_ended_jobs(command, tmp_path):
+    """Two jobs: one queued behind a disabled pool, so no real job starts
+    on any command's reconcile, and one killed before it started."""
+    command("config", "set", "max_jobs.lxd", "0")
+    store = LocalJobResultStore(tmp_path / "state" / "jobs")
+    for job_id in (OPEN_JOB, ENDED_JOB):
+        store.write_request(
+            job_id, JobRequest(job_id=job_id, machine_type="lxd-container")
+        )
+    store.write_result(ENDED_JOB, killed_result("T1"))
+    return OPEN_JOB, ENDED_JOB
+
+
+OPEN_JOB = "job-open"
+ENDED_JOB = "job-ended"
+
+
+def job_states(waited):
+    rows = [(row["job_id"], row["state"]) for row in waited["jobs"]]
+    return rows, waited["timed_out"]
+
+
+class TestJobWait:
+    """``job wait`` over several jobs."""
+
+    def test_until_any_returns_once_one_has_ended(self, command, tmp_path):
+        open_job, ended_job = open_and_ended_jobs(command, tmp_path)
+
+        waited = command(
+            "job",
+            "wait",
+            open_job,
+            ended_job,
+            "--until",
+            "any",
+            "--max-wait",
+            "1",
+            "--interval",
+            "0.01",
+        )
+
+        assert job_states(waited) == (
+            [(open_job, "queued"), (ended_job, "interrupted")],
+            False,
+        )
+
+    def test_until_all_is_the_default_and_runs_out_while_one_is_open(
+        self, command, tmp_path
+    ):
+        open_job, ended_job = open_and_ended_jobs(command, tmp_path)
+
+        waited = command(
+            "job",
+            "wait",
+            open_job,
+            ended_job,
+            "--max-wait",
+            "1",
+            "--interval",
+            "0.01",
+        )
+
+        assert job_states(waited) == (
+            [(open_job, "queued"), (ended_job, "interrupted")],
+            True,
+        )
 
 
 class TestCampaignCommands:

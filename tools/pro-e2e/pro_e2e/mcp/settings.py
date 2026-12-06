@@ -17,7 +17,7 @@ _DEFAULT_PORT = 8000
 POLL_TIMEOUT_ENV_VAR = "PRO_E2E_MCP_POLL_TIMEOUT"
 
 
-# How long a waiting tool (wait_for_job, await_campaign_events) may hold a
+# How long a waiting tool (wait_for_jobs, await_campaign_events) may hold a
 # request open. The real ceiling is the client's own request timeout, which
 # varies per host and is not ours to set, so this is configurable and capped
 # conservatively.

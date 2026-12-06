@@ -80,7 +80,7 @@ Some facts come from the pro client's integration harness and would stay the sam
 
 ```mermaid
 stateDiagram-v2
-  [*] --> queued: run_job, or a campaign
+  [*] --> queued: run_jobs, or a campaign
   queued --> running: reconcile starts it on a free lane
   queued --> finished: could not start
   queued --> interrupted: killed

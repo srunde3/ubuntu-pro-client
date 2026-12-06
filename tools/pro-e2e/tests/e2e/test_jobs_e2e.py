@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from pro_e2e.mcp.server import create_service
+from tests.conftest import run_one
 
 FEATURE = "features/_version.feature"
 SCENARIO = "Attached show version in a ubuntu machine"
@@ -50,8 +51,12 @@ def test_another_process_sees_a_running_job_and_kills_it(
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
     service = create_service()
 
-    started = service.run_job(
-        FEATURE, SCENARIO, release="jammy", machine_type="lxd-container"
+    started = run_one(
+        service,
+        FEATURE,
+        SCENARIO,
+        release="jammy",
+        machine_type="lxd-container",
     )
     assert started.state == "running"
 
@@ -87,11 +92,19 @@ def test_two_jobs_on_one_lane_run_back_to_back_with_nobody_calling(
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
     service = create_service()
 
-    first = service.run_job(
-        FEATURE, SCENARIO, release="jammy", machine_type="lxd-container"
+    first = run_one(
+        service,
+        FEATURE,
+        SCENARIO,
+        release="jammy",
+        machine_type="lxd-container",
     )
-    second = service.run_job(
-        FEATURE, SCENARIO, release="noble", machine_type="lxd-container"
+    second = run_one(
+        service,
+        FEATURE,
+        SCENARIO,
+        release="noble",
+        machine_type="lxd-container",
     )
     assert (first.state, second.state) == ("running", "queued")
 

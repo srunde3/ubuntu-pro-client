@@ -56,6 +56,7 @@ from tests.conftest import (
     FakeWorkspace,
     job_file,
     make_service,
+    run_one,
 )
 
 UNIT_A = Unit("features/a.feature", "A", "jammy", "lxd-container")
@@ -901,8 +902,8 @@ class TestCampaignsShareTheJobQueue:
                 campaign_id=campaign_id, repo_root=repo_root
             )
             campaigns.run(campaign_id=campaign_id)
-        one_off = service.run_job(
-            "features/a.feature", "A", "jammy", "lxd-container"
+        one_off = run_one(
+            service, "features/a.feature", "A", "jammy", "lxd-container"
         )
 
         # The first campaign's job holds the lane; the rest wait.

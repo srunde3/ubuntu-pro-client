@@ -2,7 +2,7 @@
 
 import logging
 from pathlib import Path
-from typing import Callable, ContextManager, TypeVar
+from typing import Callable, ContextManager, Sequence, TypeVar
 
 from pro_e2e.jobs.domain.catalog import (
     Catalog,
@@ -42,6 +42,7 @@ from pro_e2e.jobs.domain.limits import (
     DEFAULT_WAIT_TIMEOUT_SECONDS,
     MAX_FIND_LIMIT,
     MAX_JOB_LIST_LIMIT,
+    MAX_JOBS_PER_CALL,
     MAX_LOG_CONTEXT,
     MAX_LOG_LINES,
 )
@@ -55,6 +56,7 @@ from pro_e2e.jobs.domain.pools import (
 from pro_e2e.jobs.domain.queue import QueuedJob, plan_launches, queue_position
 from pro_e2e.jobs.domain.results import killed_result, start_failure
 from pro_e2e.jobs.messages import (
+    Combo,
     ConfigResponse,
     DescribeFeatureResponse,
     ErrorsResponse,
@@ -74,10 +76,12 @@ from pro_e2e.jobs.messages import (
     LogsResponse,
     LogSummaryView,
     PoolUsage,
-    RunJobResponse,
+    RunJobsResponse,
     ScenarioMatch,
+    StartedJob,
     StepView,
-    WaitForJobResponse,
+    WaitForJobsResponse,
+    WaitUntil,
 )
 from pro_e2e.jobs.ports import (
     ConfigStore,
@@ -137,6 +141,23 @@ class UnreadableFeatureError(JobServiceError):
             f"{feature.error.rstrip('.')}. Fix the file, then call again."
         )
         self.feature = feature
+
+
+def _refuse_a_bad_job_list(name: str, count: int) -> None:
+    """Refuse a call naming no job, or more than one call may name."""
+    if count == 0:
+        raise JobServiceError(f"{name} must name at least one job")
+    if count > MAX_JOBS_PER_CALL:
+        raise JobServiceError(
+            f"{name} names {count} jobs; one call takes at most "
+            f"{MAX_JOBS_PER_CALL}"
+        )
+
+
+def _discard(results: JobResultStore, requests: list[JobRequest]) -> None:
+    """Remove jobs prepared, or queued, by a call that was refused."""
+    for request in requests:
+        results.discard(request.job_id)
 
 
 def _refuse_unreadable(feature: str | None, catalog: Catalog) -> None:
@@ -377,43 +398,83 @@ class JobService:
             for scenario in feature_detail.scenarios
         )
 
-    def run_job(
+    def run_jobs(
         self,
         feature: str,
         scenario: str,
-        release: str,
-        machine_type: str,
+        combos: Sequence[Combo],
         repo_root: str = "",
         install_from: str = DEFAULT_INSTALL_FROM,
-    ) -> RunJobResponse:
-        """Queue one job for one unit, a scenario on one release and
-        machine type, and start it at once if its pool has a free lane. A
-        selection that matches no unit, or more than one, is refused before
-        anything is queued."""
-        job_id = self.queue_job(
-            feature,
-            scenario,
-            release,
-            machine_type,
-            repo_root=repo_root,
-            install_from=install_from,
-        )
-        self.reconcile()
-        row = self.job_status(job_id)
-        if row.state == JobState.QUEUED:
-            message = (
-                f"Queued, position {row.queue_position} in the "
-                f"{POOL_OF[machine_type]} pool. Call "
-                "wait_for_job."
+    ) -> RunJobsResponse:
+        """Queue one job per combo of one scenario, each job one unit, and
+        start those whose pool has a free lane.
+
+        Every combo is checked before any job is queued, so a combo that
+        names no unit, or more than one, refuses the whole call, naming
+        each bad combo. A failure to queue leaves no job queued either.
+        """
+        _refuse_a_bad_job_list("combos", len(combos))
+        pairs = [(combo.release, combo.machine_type) for combo in combos]
+        repeated = sorted({pair for pair in pairs if pairs.count(pair) > 1})
+        if repeated:
+            raise JobServiceError(
+                "combos names {} more than once; each combo is one "
+                "job".format(", ".join(" ".join(pair) for pair in repeated))
             )
-        else:
-            message = "Started. Call wait_for_job."
-        return RunJobResponse(
-            job_id=job_id,
-            state=row.state,
-            queue_position=row.queue_position,
-            message=message,
+        resolved_repo_root, detail = self._resolve_feature(
+            feature, repo_root, install_from
         )
+        results = self._results.bind(self._jobs_dir())
+        prepared: list[JobRequest] = []
+        refusals = []
+        for combo in combos:
+            try:
+                prepared.append(
+                    self._prepare_job(
+                        results,
+                        resolved_repo_root,
+                        detail,
+                        Unit(
+                            feature,
+                            scenario,
+                            combo.release,
+                            combo.machine_type,
+                        ),
+                        install_from=install_from,
+                    )
+                )
+            except UnreadableFeatureError:
+                _discard(results, prepared)
+                raise
+            except JobServiceError as exc:
+                refusals.append(f"{combo.release} {combo.machine_type}: {exc}")
+        if refusals:
+            _discard(results, prepared)
+            raise JobServiceError("No job was queued:\n" + "\n".join(refusals))
+
+        # Held so no reconcile starts a job before every one is queued.
+        with self._reconcile_lock.hold():
+            for index, request in enumerate(prepared):
+                try:
+                    results.write_request(request.job_id, request)
+                except OSError as exc:
+                    _discard(results, prepared[: index + 1])
+                    raise JobServiceError(
+                        f"No job was queued: could not queue one: {exc}"
+                    )
+            self.reconcile()
+
+        started = []
+        for request in prepared:
+            row = self.job_status(request.job_id)
+            started.append(
+                StartedJob(
+                    job_id=request.job_id,
+                    state=row.state,
+                    queue_position=row.queue_position,
+                )
+            )
+        return RunJobsResponse(jobs=started)
 
     def new_job_id(self) -> str:
         """A fresh job id, for a caller that records it before queuing."""
@@ -439,6 +500,32 @@ class JobService:
         the job is queued: a campaign records its attempt there, so a
         refused unit has no attempt and a queued job always has one.
         """
+        resolved_repo_root, detail = self._resolve_feature(
+            feature, repo_root, install_from
+        )
+        results = self._results.bind(self._jobs_dir())
+        request = self._prepare_job(
+            results,
+            resolved_repo_root,
+            detail,
+            Unit(feature, scenario, release, machine_type),
+            install_from=install_from,
+            job_id=job_id,
+            campaign_id=campaign_id,
+        )
+        if record is not None:
+            record()
+        try:
+            results.write_request(request.job_id, request)
+        except OSError as exc:
+            raise JobServiceError(f"Could not queue the job: {exc}")
+        return request.job_id
+
+    def _resolve_feature(
+        self, feature: str, repo_root: str, install_from: str
+    ) -> tuple[Path, FeatureDetail]:
+        """The checkout and the listed feature a job runs, after checking
+        what every job of one call shares."""
         try:
             resolved_repo_root = self._workspace.resolve_repo_root(
                 repo_root or None
@@ -454,50 +541,55 @@ class JobService:
             raise JobServiceError(
                 f"Feature is not listed by list_features: {feature}"
             )
-        machine_type_error = validate_machine_type(
-            machine_type, self._read_config().max_jobs
-        )
-        if machine_type_error:
-            raise JobServiceError(machine_type_error)
-        self._check_unit(features[normalized], scenario, release, machine_type)
-
         install_from_error = validate_install_from(install_from)
         if install_from_error:
             raise JobServiceError(install_from_error)
+        return resolved_repo_root, features[normalized]
 
-        results = self._results.bind(self._jobs_dir())
+    def _prepare_job(
+        self,
+        results: JobResultStore,
+        repo_root: Path,
+        detail: FeatureDetail,
+        unit: Unit,
+        *,
+        install_from: str,
+        job_id: str = "",
+        campaign_id: str = "",
+    ) -> JobRequest:
+        """The request that queues ``unit``'s job, once the unit is
+        checked. Nothing is queued yet."""
+        machine_type_error = validate_machine_type(
+            unit.machine_type, self._read_config().max_jobs
+        )
+        if machine_type_error:
+            raise JobServiceError(machine_type_error)
+        self._check_unit(
+            detail, unit.scenario, unit.release, unit.machine_type
+        )
+
         job_id = job_id or self._new_job_id()
         write_targets = results.write_targets(job_id)
         try:
             invocation = self._framework.invocation(
-                resolved_repo_root,
-                Unit(feature, scenario, release, machine_type),
-                write_targets.json_report,
+                repo_root, unit, write_targets.json_report
             )
         except FeatureParseError as exc:
+            results.discard(job_id)
             raise UnreadableFeatureError(exc.feature) from exc
-        if record is not None:
-            record()
-        try:
-            results.write_request(
-                job_id,
-                JobRequest(
-                    job_id=job_id,
-                    queued_at=self._now_utc(),
-                    feature=feature,
-                    scenario=scenario,
-                    release=release,
-                    machine_type=machine_type,
-                    install_from=install_from,
-                    command=invocation.command,
-                    instances=invocation.instances,
-                    repo_root=str(resolved_repo_root),
-                    campaign_id=campaign_id,
-                ),
-            )
-        except OSError as exc:
-            raise JobServiceError(f"Could not queue the job: {exc}")
-        return job_id
+        return JobRequest(
+            job_id=job_id,
+            queued_at=self._now_utc(),
+            feature=unit.feature,
+            scenario=unit.scenario,
+            release=unit.release,
+            machine_type=unit.machine_type,
+            install_from=install_from,
+            command=invocation.command,
+            instances=invocation.instances,
+            repo_root=str(repo_root),
+            campaign_id=campaign_id,
+        )
 
     def reconcile_lock(self) -> ContextManager[None]:
         """Hold the state directory's reconcile lock, re-entrantly: for a
@@ -670,32 +762,40 @@ class JobService:
             self._job_files(job_id, results, self._queued(results)), full
         )
 
-    def wait_for_job(
+    def wait_for_jobs(
         self,
-        job_id: str,
+        job_ids: Sequence[str],
+        until: WaitUntil = WaitUntil.ALL,
         max_wait_seconds: int = DEFAULT_WAIT_TIMEOUT_SECONDS,
-        poll_interval_seconds: float = (DEFAULT_WAIT_POLL_INTERVAL_SECONDS),
+        poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
         full: bool = False,
-    ) -> WaitForJobResponse:
-        """Wait for a job to end. A job still queued or running when the
-        wait runs out is returned as it stands, with ``timed_out`` set."""
+    ) -> WaitForJobsResponse:
+        """Wait until any or all of the jobs have ended, and return each
+        one's row, in the order given. A job that had already ended counts.
+        Jobs still queued or running when the wait runs out are returned as
+        they stand, with ``timed_out`` set. An unknown job refuses the
+        whole call before any wait."""
+        ids = list(dict.fromkeys(job_ids))
+        _refuse_a_bad_job_list("job_ids", len(ids))
         if max_wait_seconds <= 0:
             raise JobServiceError("max_wait_seconds must be greater than 0")
         if poll_interval_seconds <= 0:
             raise JobServiceError(
                 "poll_interval_seconds must be greater than 0"
             )
+        for job_id in ids:
+            self._known(job_id)
 
         deadline = self._monotonic() + max_wait_seconds
+        done = all if until == WaitUntil.ALL else any
 
         while True:
-            row = self.job_status(job_id, full)
-
-            if row.state not in ACTIVE_STATES:
-                return WaitForJobResponse(job=row)
+            rows = [self.job_status(job_id, full) for job_id in ids]
+            if done(row.state not in ACTIVE_STATES for row in rows):
+                return WaitForJobsResponse(jobs=rows)
 
             if self._monotonic() >= deadline:
-                return WaitForJobResponse(job=row, timed_out=True)
+                return WaitForJobsResponse(jobs=rows, timed_out=True)
 
             self._sleep(poll_interval_seconds)
 
@@ -994,7 +1094,7 @@ class JobService:
             for pool in Pool
         ]
 
-    def config_view(self) -> ConfigResponse:
+    def show_config(self) -> ConfigResponse:
         return ConfigResponse(
             pools=self.pool_usage(),
             behave=shown_options(self._read_config().behave),
@@ -1046,7 +1146,7 @@ class JobService:
                 "behave.<option>."
             )
         self._config.write(config)
-        return self.config_view()
+        return self.show_config()
 
     def _jobs_dir(self) -> Path:
         try:

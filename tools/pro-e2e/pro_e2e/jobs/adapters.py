@@ -4,6 +4,7 @@ import fcntl
 import json
 import logging
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -332,6 +333,9 @@ class LocalJobResultStore:
 
     def write_request(self, job_id: str, request: JobRequest) -> None:
         _write_atomic(self._paths(job_id).request, _json_text(request))
+
+    def discard(self, job_id: str) -> None:
+        shutil.rmtree(self._paths(job_id).job_dir, ignore_errors=True)
 
     def read_record(self, job_id: str) -> JobRecord | None:
         return _read_model(

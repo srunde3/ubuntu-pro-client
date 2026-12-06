@@ -1,3 +1,4 @@
+import itertools
 import time
 from pathlib import Path
 
@@ -6,11 +7,14 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 import pro_e2e.mcp.server as server_module
 from pro_e2e.jobs.adapters import LocalWorkspace
+from pro_e2e.jobs.domain.pools import Pool
 from pro_e2e.jobs.messages import Failure, Outcome
 from pro_e2e.mcp.server import mcp
 from tests.conftest import (
     UNIT_SCENARIO,
+    FakeConfigStore,
     FakeJobLauncher,
+    FakeWorkspace,
     make_repo_with_feature,
     make_service,
     result_error_text,
@@ -36,9 +40,9 @@ async def test_mcp_lists_expected_tools():
         "describe_feature",
         "list_dimensions",
         "find_scenarios",
-        "run_job",
+        "run_jobs",
         "list_jobs",
-        "wait_for_job",
+        "wait_for_jobs",
         "job_errors",
         "job_logs",
         "kill_job",
@@ -50,6 +54,7 @@ async def test_mcp_lists_expected_tools():
         "await_campaign_events",
         "retry_units",
         "export_campaign",
+        "show_config",
     }
     assert all(tool.description for tool in tools.values())
 
@@ -232,19 +237,20 @@ async def test_mcp_describe_feature_names_a_broken_file_and_its_error(
 
 
 @pytest.mark.asyncio
-async def test_mcp_run_job_refuses_a_broken_feature_file(
+async def test_mcp_run_jobs_refuses_a_broken_feature_file(
     tmp_path, monkeypatch
 ):
     repo_root, launcher = broken_checkout(tmp_path, monkeypatch)
 
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool(
-            "run_job",
+            "run_jobs",
             {
                 "feature": BROKEN_PATH,
                 "scenario": "Fine so far",
-                "release": "jammy",
-                "machine_type": "lxd-container",
+                "combos": [
+                    {"release": "jammy", "machine_type": "lxd-container"}
+                ],
                 "repo_root": str(repo_root),
             },
         )
@@ -261,7 +267,7 @@ REAL_UNIT_SCENARIO = "Attach command with json output"
 
 
 @pytest.mark.asyncio
-async def test_mcp_run_job_wait_and_log_flow(monkeypatch, tmp_path):
+async def test_mcp_run_jobs_wait_and_log_flow(monkeypatch, tmp_path):
     monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path))
 
@@ -285,29 +291,30 @@ async def test_mcp_run_job_wait_and_log_flow(monkeypatch, tmp_path):
 
     async with create_connected_server_and_client_session(mcp) as client:
         start_result = await client.call_tool(
-            "run_job",
+            "run_jobs",
             {
                 "feature": "features/cli/attach.feature",
                 "scenario": REAL_UNIT_SCENARIO,
-                "release": "jammy",
-                "machine_type": "lxd-container",
+                "combos": [
+                    {"release": "jammy", "machine_type": "lxd-container"}
+                ],
             },
         )
-        start_payload = result_json(start_result)
+        (started,) = result_json(start_result)["jobs"]
         # The fake job ends the moment it starts.
-        assert start_payload["state"] == "finished"
-        job_id = start_payload["job_id"]
+        assert started["state"] == "finished"
+        job_id = started["job_id"]
 
         completed_result = await client.call_tool(
-            "wait_for_job",
+            "wait_for_jobs",
             {
-                "job_id": job_id,
+                "job_ids": [job_id],
                 "max_wait_seconds": 5,
                 "poll_interval_seconds": 0.01,
             },
         )
         completed_payload = result_json(completed_result)
-        completed = completed_payload["job"]
+        (completed,) = completed_payload["jobs"]
         assert (completed["state"], completed["outcome"]) == (
             "finished",
             "passed",
@@ -376,12 +383,13 @@ async def test_mcp_job_rows_cut_a_long_failure_message(
 
     async with create_connected_server_and_client_session(mcp) as client:
         await client.call_tool(
-            "run_job",
+            "run_jobs",
             {
                 "feature": "features/cli/attach.feature",
                 "scenario": REAL_UNIT_SCENARIO,
-                "release": "jammy",
-                "machine_type": "lxd-container",
+                "combos": [
+                    {"release": "jammy", "machine_type": "lxd-container"}
+                ],
             },
         )
         listed = result_json(
@@ -391,7 +399,7 @@ async def test_mcp_job_rows_cut_a_long_failure_message(
         )
         waited = result_json(
             await client.call_tool(
-                "wait_for_job", {"job_id": "job-1", "full": full}
+                "wait_for_jobs", {"job_ids": ["job-1"], "full": full}
             )
         )
 
@@ -400,20 +408,23 @@ async def test_mcp_job_rows_cut_a_long_failure_message(
         + "… [truncated: job_errors job-1 shows the rest]",
         True,
     )
-    for row in (listed["jobs"][0], waited["job"]):
-        (shown,) = row["failures"]
-        assert (shown["message"], shown["truncated"]) == expected
+    shown = [
+        (failure["message"], failure["truncated"])
+        for row in (listed["jobs"][0], waited["jobs"][0])
+        for failure in row["failures"]
+    ]
+    assert shown == [expected, expected]
 
 
 @pytest.mark.asyncio
-async def test_mcp_run_job_requires_a_whole_unit():
+async def test_mcp_run_jobs_requires_a_whole_unit():
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool(
-            "run_job",
+            "run_jobs",
             {
                 "feature": "features/cli/attach.feature",
                 "scenario": UNIT_SCENARIO,
-                "release": "jammy",
+                "combos": [{"release": "jammy"}],
             },
         )
 
@@ -421,15 +432,16 @@ async def test_mcp_run_job_requires_a_whole_unit():
 
 
 @pytest.mark.asyncio
-async def test_mcp_run_job_rejects_unlisted_feature():
+async def test_mcp_run_jobs_rejects_unlisted_feature():
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool(
-            "run_job",
+            "run_jobs",
             {
                 "feature": "features/cli/does-not-exist.feature",
                 "scenario": UNIT_SCENARIO,
-                "release": "jammy",
-                "machine_type": "lxd-container",
+                "combos": [
+                    {"release": "jammy", "machine_type": "lxd-container"}
+                ],
             },
         )
 
@@ -438,7 +450,7 @@ async def test_mcp_run_job_rejects_unlisted_feature():
 
 
 @pytest.mark.asyncio
-async def test_mcp_run_job_rejects_cloud_machine_types():
+async def test_mcp_run_jobs_rejects_cloud_machine_types():
     """
     Avoid accidental calls to cloud providers for now.
 
@@ -447,12 +459,13 @@ async def test_mcp_run_job_rejects_cloud_machine_types():
 
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool(
-            "run_job",
+            "run_jobs",
             {
                 "feature": "features/cli/attach.feature",
                 "scenario": UNIT_SCENARIO,
-                "release": "jammy",
-                "machine_type": "azure.generic",
+                "combos": [
+                    {"release": "jammy", "machine_type": "azure.generic"}
+                ],
             },
         )
 
@@ -470,12 +483,12 @@ async def test_a_wait_beyond_the_server_limit_is_refused():
 
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool(
-            "wait_for_job",
-            {"job_id": UNKNOWN_JOB_ID, "max_wait_seconds": too_long},
+            "wait_for_jobs",
+            {"job_ids": [UNKNOWN_JOB_ID], "max_wait_seconds": too_long},
         )
 
     assert result_error_text(result) == (
-        "Error executing tool wait_for_job: max_wait_seconds {} exceeds "
+        "Error executing tool wait_for_jobs: max_wait_seconds {} exceeds "
         "this server's limit of {}; a longer wait would outlast the "
         "client's own request timeout".format(
             too_long, server_module._settings.poll_timeout
@@ -484,13 +497,105 @@ async def test_a_wait_beyond_the_server_limit_is_refused():
 
 
 @pytest.mark.asyncio
-async def test_wait_for_job_waits_up_to_the_server_limit_by_default():
+async def test_wait_for_jobs_waits_up_to_the_server_limit_by_default():
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.list_tools()
 
-    (wait,) = [tool for tool in result.tools if tool.name == "wait_for_job"]
+    (wait,) = [tool for tool in result.tools if tool.name == "wait_for_jobs"]
     default = wait.inputSchema["properties"]["max_wait_seconds"]["default"]
     assert default == server_module._settings.poll_timeout
+
+
+# Any value but the lxd pool's default.
+RAISED_LXD_MAX_JOBS = 3
+SECRET_TOKEN = "secret"
+# A behave option that is not a secret, so it is shown as it is.
+PLAIN_PPA = "ppa:a/b"
+
+
+@pytest.mark.asyncio
+async def test_show_config_shows_the_config_with_secrets_hidden(
+    monkeypatch,
+):
+    config = FakeConfigStore(
+        max_jobs={Pool.LXD: RAISED_LXD_MAX_JOBS},
+        behave={"contract_token": SECRET_TOKEN, "custom_ppa": PLAIN_PPA},
+    )
+    monkeypatch.setattr(
+        server_module,
+        "_service",
+        make_service(LocalWorkspace(), config=config),
+    )
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        shown = result_json(await client.call_tool("show_config", {}))
+
+    assert shown == {
+        "pools": [
+            {"pool": "lxd", "max_jobs": RAISED_LXD_MAX_JOBS, "busy": 0},
+            {"pool": "cloud", "max_jobs": 0, "busy": 0},
+            {"pool": "wsl", "max_jobs": 1, "busy": 0},
+        ],
+        "behave": {"contract_token": "<set>", "custom_ppa": PLAIN_PPA},
+    }
+
+
+@pytest.mark.asyncio
+async def test_mcp_runs_several_jobs_and_waits_until_any_ends(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
+    launcher = FakeJobLauncher(tmp_path)
+    issued = iter(["job-1", "job-2"])
+    monkeypatch.setattr(
+        server_module,
+        "_service",
+        make_service(
+            FakeWorkspace(repo_root=_REPO_ROOT, jobs_dir=tmp_path),
+            launcher=launcher,
+            config=FakeConfigStore(max_jobs={Pool.LXD: 2}),
+            new_job_id=lambda: next(issued),
+            # Each read moves the clock on, so a wait that does not return
+            # runs out rather than hanging.
+            monotonic=itertools.count(step=10).__next__,
+        ),
+    )
+
+    async with create_connected_server_and_client_session(mcp) as client:
+        started = result_json(
+            await client.call_tool(
+                "run_jobs",
+                {
+                    "feature": "features/cli/attach.feature",
+                    "scenario": REAL_UNIT_SCENARIO,
+                    "combos": [
+                        {"release": "jammy", "machine_type": "lxd-container"},
+                        {"release": "noble", "machine_type": "lxd-container"},
+                    ],
+                },
+            )
+        )
+        launcher.finish("job-1")
+        waited = result_json(
+            await client.call_tool(
+                "wait_for_jobs",
+                {
+                    "job_ids": ["job-1", "job-2"],
+                    "until": "any",
+                    "max_wait_seconds": 15,
+                    "poll_interval_seconds": 0.01,
+                },
+            )
+        )
+
+    assert [job["state"] for job in started["jobs"]] == [
+        "running",
+        "running",
+    ]
+    assert (
+        [(row["job_id"], row["state"]) for row in waited["jobs"]],
+        waited["timed_out"],
+    ) == ([("job-1", "finished"), ("job-2", "running")], False)
 
 
 def test_main_serves_streamable_http(monkeypatch):

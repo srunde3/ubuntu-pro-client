@@ -19,9 +19,9 @@ tool, with the same response shape:
 
 | Command | MCP tool |
 | --- | --- |
-| `job run` | `run_job` |
+| `job run` | `run_jobs` |
 | `job list` | `list_jobs` |
-| `job wait` | `wait_for_job` |
+| `job wait` | `wait_for_jobs` |
 | `job errors` | `job_errors` |
 | `job logs` | `job_logs` |
 | `job kill` | `kill_job` |
@@ -37,9 +37,10 @@ tool, with the same response shape:
 | `feature describe` | `describe_feature` |
 | `scenario find` | `find_scenarios` |
 | `dimension list` | `list_dimensions` |
+| `config show` | `show_config` |
 
-`campaign units` has no tool; `config` has no tool, because only the user
-changes the config. `mcp` starts the server; see [mcp](#mcp).
+`campaign units` has no tool. `config set` and `config unset` have no tool,
+because only the user changes the config. `mcp` starts the server; see [mcp](#mcp).
 
 Every command prints one JSON document to stdout and exits `0`;
 `campaign units` and `campaign history` also take `--format csv`. An invalid
@@ -81,6 +82,11 @@ Install sources: `local`, `archive`, `daily`, `staging`, `stable`,
 ## job run
 
 Queue one unit's job, and start it at once if its pool has a free lane.
+It prints what the `run_jobs` tool does for a list of one combo: `jobs`,
+with the job's `job_id`, `state` and `queue_position`. The tool takes several
+combos of one scenario, one job each; every combo is checked first, so one
+it refuses leaves no job queued. A shell loop starts several jobs from the
+command line.
 The job runs behave with `uv run` in the checkout, so `uv` must be on the
 `PATH`. The first job on a host with an empty uv cache takes about a minute
 longer while uv builds behave's environment.
@@ -95,8 +101,8 @@ uv run pro-e2e job run FEATURE SCENARIO --release NAME \
   covers the release and machine type.
 * `--release NAME`, `--machine-type NAME`: Required.
 * `--install-from SOURCE`: Defaults to `local`.
-* `--wait`: Wait for the job to end, as `job wait` does, and print that
-  instead.
+* `--wait`: Wait for the job to end, as `job wait` does, and print what
+  `job wait` prints instead.
 * `--max-wait SECONDS`, `--interval SECONDS`, `--full`: For `--wait`, as
   `job wait` takes them.
 
@@ -115,17 +121,31 @@ message.
 * `--full`: Full rows: every instance, each failure's traceback, and what
   the job ran with (repo, install source, config, times, return code).
 
-## job wait, errors, logs, kill
+## job wait
+
+Wait for jobs to end, and print `jobs`, each job's `job list` row in the
+order given, brief or full with `--full`, and `timed_out`.
+
+```bash
+uv run pro-e2e job wait JOB_ID... [--until all|any] [--max-wait SECONDS] \
+  [--interval SECONDS] [--full]
+```
+
+* `JOB_ID...`: At most 50 jobs. A job named twice is waited for once. An
+  unknown job is an error, and nothing is waited for.
+* `--until all|any`: Return once every job has ended (`all`, the default),
+  or once one has (`any`). A job that had already ended counts, so to follow
+  several jobs, pass only those still open.
+* `--max-wait SECONDS`, `--interval SECONDS`: Default to `1800` and `5`. A
+  wait that runs out returns every job as it stands, with
+  `timed_out: true`. The `wait_for_jobs` tool caps its wait at the server's
+  `PRO_E2E_MCP_POLL_TIMEOUT`, because an MCP client gives up on a request
+  after its own timeout; the command has no such limit.
+
+## job errors, logs, kill
 
 Each takes a `JOB_ID`.
 
-* `job wait JOB_ID`: Wait for the job to end. A wait that runs out returns
-  the job as it stands, with `timed_out: true`. `--max-wait SECONDS` and
-  `--interval SECONDS` default to `1800` and `5`. The job is its `job list`
-  row, brief, or full with `--full`. The `wait_for_job` tool
-  caps its wait at the server's `PRO_E2E_MCP_POLL_TIMEOUT`, because an MCP
-  client gives up on a request after its own timeout; the command has no
-  such limit.
 * `job errors JOB_ID`: What went wrong, from the job's log.
 * `job logs JOB_ID`: Part of the job's log, every line numbered. `--lines N`
   (default `100`), `--start N`, `--pattern REGEX` and `--context N` (default
@@ -414,7 +434,7 @@ uv run pro-e2e config [--repo-root DIR] unset KEY
 ```
 
 Prints each pool's `max_jobs` and `busy` lanes, and the behave options, each
-secret as `<set>`.
+secret as `<set>`. `show` is the `show_config` tool, which only reads.
 
 Keys:
 

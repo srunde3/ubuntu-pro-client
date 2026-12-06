@@ -1,3 +1,5 @@
+import dataclasses
+import itertools
 import json
 from pathlib import Path
 
@@ -12,10 +14,13 @@ from pro_e2e.jobs.domain.catalog import CatalogFilter
 from pro_e2e.jobs.domain.limits import (
     DEFAULT_JOB_LIST_LIMIT,
     MAX_JOB_LIST_LIMIT,
+    MAX_JOBS_PER_CALL,
     MAX_LOG_LINES,
 )
 from pro_e2e.jobs.domain.pools import Pool
+from pro_e2e.jobs.domain.results import killed_result
 from pro_e2e.jobs.messages import (
+    Combo,
     Failure,
     FailureSummary,
     FullJobRow,
@@ -28,7 +33,10 @@ from pro_e2e.jobs.messages import (
     JobState,
     Outcome,
     RepoState,
+    RunJobsResponse,
+    StartedJob,
     UnreadableFeature,
+    WaitUntil,
 )
 from pro_e2e.jobs.ports import FeatureParseError, JobStartError
 from pro_e2e.jobs.service import (
@@ -49,6 +57,7 @@ from tests.conftest import (
     job_file,
     make_repo_with_feature,
     make_service,
+    run_one,
 )
 
 
@@ -60,7 +69,8 @@ def _make_service(workspace, *, max_jobs=None, **ports) -> JobService:
 
 def start(service, machine_type):
     """Start the unit fixture feature's scenario on ``machine_type``."""
-    return service.run_job(
+    return run_one(
+        service,
         "features/cli/attach.feature",
         scenario=UNIT_SCENARIO,
         release="jammy",
@@ -316,7 +326,7 @@ def test_every_filter_says_where_its_values_are_listed():
     assert set(WHERE_FILTER_VALUES_ARE_LISTED) == set(CatalogFilter)
 
 
-def test_run_job_rejects_unlisted_feature(tmp_path):
+def test_run_jobs_rejects_unlisted_feature(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     service = _make_service(
         FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path)
@@ -325,7 +335,8 @@ def test_run_job_rejects_unlisted_feature(tmp_path):
     with pytest.raises(
         JobServiceError, match="Feature is not listed by list_features"
     ):
-        service.run_job(
+        run_one(
+            service,
             "features/cli/does-not-exist.feature",
             scenario=UNIT_SCENARIO,
             release="jammy",
@@ -404,12 +415,13 @@ def test_describe_feature_refuses_a_file_that_cannot_be_parsed(tmp_path):
     assert error.value.feature == BROKEN
 
 
-def test_run_job_refuses_a_feature_file_that_cannot_be_parsed(tmp_path):
+def test_run_jobs_refuses_a_feature_file_that_cannot_be_parsed(tmp_path):
     launcher = FakeJobLauncher(tmp_path)
     service = unreadable_checkout(tmp_path, launcher)
 
     with pytest.raises(UnreadableFeatureError) as error:
-        service.run_job(
+        run_one(
+            service,
             BROKEN.path,
             scenario=UNIT_SCENARIO,
             release="jammy",
@@ -421,7 +433,7 @@ def test_run_job_refuses_a_feature_file_that_cannot_be_parsed(tmp_path):
     assert LocalJobResultStore(tmp_path).list_job_ids() == []
 
 
-def test_run_job_refuses_a_file_that_breaks_before_its_invocation(tmp_path):
+def test_run_jobs_refuses_a_file_that_breaks_before_its_invocation(tmp_path):
     # The file parsed for the catalog and broke before the invocation read
     # it again.
     broke = catalog.UnreadableFeature(path=ATTACH_PATH, error=PARSE_ERROR)
@@ -430,7 +442,8 @@ def test_run_job_refuses_a_file_that_breaks_before_its_invocation(tmp_path):
     )
 
     with pytest.raises(UnreadableFeatureError) as error:
-        service.run_job(
+        run_one(
+            service,
             ATTACH_PATH,
             scenario=UNIT_SCENARIO,
             release="jammy",
@@ -438,10 +451,11 @@ def test_run_job_refuses_a_file_that_breaks_before_its_invocation(tmp_path):
         )
 
     assert error.value.feature == broke
-    assert LocalJobResultStore(tmp_path).list_job_ids() == []
+    # Not even the directory the job's report would have gone to.
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_run_job_accepts_normalized_listed_feature(tmp_path):
+def test_run_jobs_accepts_normalized_listed_feature(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     launcher = FakeJobLauncher()
     service = _make_service(
@@ -449,7 +463,8 @@ def test_run_job_accepts_normalized_listed_feature(tmp_path):
         launcher=launcher,
     )
 
-    result = service.run_job(
+    result = run_one(
+        service,
         "features/cli/../cli/attach.feature",
         scenario=UNIT_SCENARIO,
         release="jammy",
@@ -459,7 +474,7 @@ def test_run_job_accepts_normalized_listed_feature(tmp_path):
     assert result["state"] == "running"
 
 
-def test_run_job_refuses_a_name_the_feature_lacks(tmp_path):
+def test_run_jobs_refuses_a_name_the_feature_lacks(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     (repo_root / "features/cli/attach.feature").write_text(
         "Feature: attach\n"
@@ -474,7 +489,8 @@ def test_run_job_refuses_a_name_the_feature_lacks(tmp_path):
     )
 
     with pytest.raises(JobServiceError, match="exact name"):
-        service.run_job(
+        run_one(
+            service,
             "features/cli/attach.feature",
             scenario="Attach command",
             release="jammy",
@@ -483,7 +499,7 @@ def test_run_job_refuses_a_name_the_feature_lacks(tmp_path):
     assert launcher.calls == []
 
 
-def test_run_job_refuses_a_combo_the_scenario_lacks(tmp_path):
+def test_run_jobs_refuses_a_combo_the_scenario_lacks(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     launcher = FakeJobLauncher()
     service = _make_service(
@@ -492,7 +508,8 @@ def test_run_job_refuses_a_combo_the_scenario_lacks(tmp_path):
     )
 
     with pytest.raises(JobServiceError, match="does not run"):
-        service.run_job(
+        run_one(
+            service,
             "features/cli/attach.feature",
             scenario=UNIT_SCENARIO,
             release="noble",
@@ -501,7 +518,7 @@ def test_run_job_refuses_a_combo_the_scenario_lacks(tmp_path):
     assert launcher.calls == []
 
 
-def test_run_job_refuses_an_ambiguous_unit(tmp_path):
+def test_run_jobs_refuses_an_ambiguous_unit(tmp_path):
     # Two outlines share a name and the jammy lxd-container row, so behave
     # would run both: no job can name exactly one unit.
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
@@ -516,7 +533,8 @@ def test_run_job_refuses_an_ambiguous_unit(tmp_path):
     )
 
     with pytest.raises(JobServiceError, match="More than one scenario"):
-        service.run_job(
+        run_one(
+            service,
             "features/cli/attach.feature",
             scenario=UNIT_SCENARIO,
             release="jammy",
@@ -525,7 +543,7 @@ def test_run_job_refuses_an_ambiguous_unit(tmp_path):
     assert launcher.calls == []
 
 
-def test_run_job_builds_command(tmp_path):
+def test_run_jobs_builds_command(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     launcher = FakeJobLauncher()
     service = _make_service(
@@ -537,7 +555,8 @@ def test_run_job_builds_command(tmp_path):
         launcher=launcher,
     )
 
-    result = service.run_job(
+    result = run_one(
+        service,
         "features/cli/attach.feature",
         scenario=UNIT_SCENARIO,
         release="jammy",
@@ -563,7 +582,7 @@ def test_run_job_builds_command(tmp_path):
     assert call["env"]["PATH"] == "/bin"
 
 
-def test_run_job_defaults_install_from_to_local(tmp_path):
+def test_run_jobs_defaults_install_from_to_local(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     launcher = FakeJobLauncher()
     service = _make_service(
@@ -571,7 +590,8 @@ def test_run_job_defaults_install_from_to_local(tmp_path):
         launcher=launcher,
     )
 
-    service.run_job(
+    run_one(
+        service,
         "features/cli/attach.feature",
         scenario=UNIT_SCENARIO,
         release="jammy",
@@ -581,7 +601,7 @@ def test_run_job_defaults_install_from_to_local(tmp_path):
     assert launcher.calls[0]["env"]["UACLIENT_BEHAVE_INSTALL_FROM"] == "local"
 
 
-def test_run_job_sets_install_from_env_var(tmp_path):
+def test_run_jobs_sets_install_from_env_var(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     launcher = FakeJobLauncher()
     service = _make_service(
@@ -589,7 +609,8 @@ def test_run_job_sets_install_from_env_var(tmp_path):
         launcher=launcher,
     )
 
-    service.run_job(
+    run_one(
+        service,
         "features/cli/attach.feature",
         scenario=UNIT_SCENARIO,
         release="jammy",
@@ -602,14 +623,15 @@ def test_run_job_sets_install_from_env_var(tmp_path):
     )
 
 
-def test_run_job_rejects_invalid_install_from(tmp_path):
+def test_run_jobs_rejects_invalid_install_from(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     service = _make_service(
         FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path)
     )
 
     with pytest.raises(JobServiceError, match="Unsupported install_from"):
-        service.run_job(
+        run_one(
+            service,
             "features/cli/attach.feature",
             scenario=UNIT_SCENARIO,
             release="jammy",
@@ -632,7 +654,8 @@ def test_a_job_records_the_repo_it_ran_in(tmp_path):
         launcher=launcher,
     )
 
-    result = service.run_job(
+    result = run_one(
+        service,
         "features/cli/attach.feature",
         scenario=UNIT_SCENARIO,
         release="jammy",
@@ -659,7 +682,8 @@ def test_a_repo_root_override_runs_there_but_files_stay_with_the_server(
         FakeWorkspace(repo_root=None, jobs_dir=server_jobs), launcher=launcher
     )
 
-    result = service.run_job(
+    result = run_one(
+        service,
         "features/cli/sample.feature",
         scenario=UNIT_SCENARIO,
         release="jammy",
@@ -676,7 +700,7 @@ def test_a_repo_root_override_runs_there_but_files_stay_with_the_server(
     assert record["repo"]["root"] == str(other_checkout)
 
 
-def test_run_job_does_not_reference_combo_formatter(tmp_path):
+def test_run_jobs_does_not_reference_combo_formatter(tmp_path):
     repo_root = _make_repo_with_outline(tmp_path)
     launcher = FakeJobLauncher()
     service = _make_service(
@@ -684,7 +708,8 @@ def test_run_job_does_not_reference_combo_formatter(tmp_path):
         launcher=launcher,
     )
 
-    service.run_job(
+    run_one(
+        service,
         "features/cli/attach.feature",
         scenario="Attach on a machine",
         release="jammy",
@@ -698,13 +723,14 @@ def test_run_job_does_not_reference_combo_formatter(tmp_path):
     assert call["command"][-2:] == ["-f", "plain"]
 
 
-def test_run_job_rejects_invalid_repo_root():
+def test_run_jobs_rejects_invalid_repo_root():
     service = _make_service(
         FakeWorkspace(repo_root_error="Invalid repo_root: bad")
     )
 
     with pytest.raises(JobServiceError, match="Invalid repo_root"):
-        service.run_job(
+        run_one(
+            service,
             "features/cli/attach.feature",
             scenario=UNIT_SCENARIO,
             release="jammy",
@@ -713,14 +739,15 @@ def test_run_job_rejects_invalid_repo_root():
         )
 
 
-def test_run_job_refuses_an_unknown_machine_type(tmp_path):
+def test_run_jobs_refuses_an_unknown_machine_type(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     service = _make_service(
         FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path)
     )
 
     with pytest.raises(JobServiceError, match="Unsupported machine_type"):
-        service.run_job(
+        run_one(
+            service,
             "features/cli/attach.feature",
             scenario=UNIT_SCENARIO,
             release="jammy",
@@ -729,7 +756,9 @@ def test_run_job_refuses_an_unknown_machine_type(tmp_path):
 
 
 @pytest.mark.parametrize("machine_type", ["azure.generic", "aws.pro-fips"])
-def test_run_job_rejects_cloud_machine_type_by_default(tmp_path, machine_type):
+def test_run_jobs_rejects_cloud_machine_type_by_default(
+    tmp_path, machine_type
+):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     service = _make_service(
         FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path)
@@ -739,7 +768,8 @@ def test_run_job_rejects_cloud_machine_type_by_default(tmp_path, machine_type):
         JobServiceError,
         match="cloud machine types are disabled.*max_jobs.cloud",
     ):
-        service.run_job(
+        run_one(
+            service,
             "features/cli/attach.feature",
             scenario=UNIT_SCENARIO,
             release="jammy",
@@ -747,7 +777,7 @@ def test_run_job_rejects_cloud_machine_type_by_default(tmp_path, machine_type):
         )
 
 
-def test_run_job_rejects_a_disabled_pool_naming_the_setting(tmp_path):
+def test_run_jobs_rejects_a_disabled_pool_naming_the_setting(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     service = _make_service(
         FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path),
@@ -770,9 +800,9 @@ def test_a_job_with_a_free_lane_starts_at_once(tmp_path):
     assert (result["state"], result["queue_position"]) == ("running", None)
 
 
-def queue_service(tmp_path, launcher, ids, **max_jobs):
+def queue_service(tmp_path, launcher, ids, ports=None, **max_jobs):
     """A service whose jobs get ``ids`` in turn, with ``max_jobs`` per
-    pool."""
+    pool, and any other ``ports``."""
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     issued = iter(ids)
     return _make_service(
@@ -780,6 +810,7 @@ def queue_service(tmp_path, launcher, ids, **max_jobs):
         max_jobs={Pool(pool): count for pool, count in max_jobs.items()},
         launcher=launcher,
         new_job_id=lambda: next(issued),
+        **(ports or {}),
     )
 
 
@@ -865,11 +896,11 @@ def test_a_wait_that_runs_out_returns_the_queued_job(tmp_path):
     start(service, "lxd-container")
     start(service, "lxd-container")
 
-    result = service.wait_for_job(
-        "j2", max_wait_seconds=5, poll_interval_seconds=1
+    result = service.wait_for_jobs(
+        ["j2"], max_wait_seconds=5, poll_interval_seconds=1
     )
 
-    assert (result.job.state, result.timed_out) == ("queued", True)
+    assert (result.jobs[0].state, result.timed_out) == ("queued", True)
 
 
 def test_a_job_gets_behave_settings_only_from_the_config(tmp_path):
@@ -1224,7 +1255,7 @@ def test_reading_a_job_never_writes_its_result(tmp_path):
     assert not job_file(tmp_path, JOB_ID, "result.json").exists()
 
 
-def test_wait_for_completion_returns_once_the_job_ends(tmp_path):
+def test_a_wait_returns_once_the_job_ends(tmp_path):
     launcher = arrange(tmp_path, JobState.RUNNING)
     service = job_service(
         tmp_path,
@@ -1232,57 +1263,61 @@ def test_wait_for_completion_returns_once_the_job_ends(tmp_path):
         sleep=lambda seconds: launcher.finish(JOB_ID),
     )
 
-    result = service.wait_for_job(
-        JOB_ID, max_wait_seconds=5, poll_interval_seconds=0.01
+    result = service.wait_for_jobs(
+        [JOB_ID], max_wait_seconds=5, poll_interval_seconds=0.01
     )
 
-    assert (result.job.state, result.job.outcome, result.timed_out) == (
+    assert (
+        result.jobs[0].state,
+        result.jobs[0].outcome,
+        result.timed_out,
+    ) == (
         "finished",
         Outcome.PASSED,
         False,
     )
 
 
-def test_wait_for_completion_returns_an_interrupted_job(tmp_path):
+def test_a_wait_returns_an_interrupted_job(tmp_path):
     launcher = arrange(tmp_path, JobState.RUNNING)
     service = job_service(
         tmp_path, launcher, sleep=lambda seconds: launcher.crash(JOB_ID)
     )
 
-    result = service.wait_for_job(
-        JOB_ID, max_wait_seconds=5, poll_interval_seconds=0.01
+    result = service.wait_for_jobs(
+        [JOB_ID], max_wait_seconds=5, poll_interval_seconds=0.01
     )
 
-    assert (result.job.state, result.job.interruption) == (
+    assert (result.jobs[0].state, result.jobs[0].interruption) == (
         "interrupted",
         "died",
     )
 
 
-def test_wait_for_completion_times_out_on_a_running_job(tmp_path):
+def test_a_wait_times_out_on_a_running_job(tmp_path):
     launcher = arrange(tmp_path, JobState.RUNNING)
     clock = iter([0.0, 0.0, 10.0])
     service = job_service(tmp_path, launcher, monotonic=lambda: next(clock))
 
-    result = service.wait_for_job(
-        JOB_ID, max_wait_seconds=5, poll_interval_seconds=1
+    result = service.wait_for_jobs(
+        [JOB_ID], max_wait_seconds=5, poll_interval_seconds=1
     )
 
-    assert (result.job.state, result.timed_out) == ("running", True)
+    assert (result.jobs[0].state, result.timed_out) == ("running", True)
 
 
 def test_a_full_wait_returns_the_full_row(tmp_path):
     service = failed_job(tmp_path)
 
-    result = service.wait_for_job(JOB_ID, max_wait_seconds=1, full=True)
+    result = service.wait_for_jobs([JOB_ID], max_wait_seconds=1, full=True)
 
-    assert result.job == service.job_status(JOB_ID, full=True)
+    assert result.jobs[0] == service.job_status(JOB_ID, full=True)
 
 
 @pytest.mark.parametrize(
     "call",
     [
-        lambda service: service.wait_for_job("nope", 1),
+        lambda service: service.wait_for_jobs(["nope"], max_wait_seconds=1),
         lambda service: service.job_status("nope"),
         lambda service: service.job_logs("nope"),
         lambda service: service.job_errors("nope"),
@@ -1658,7 +1693,9 @@ def test_list_jobs_accepts_a_catalog_value_no_job_has(tmp_path):
 # Every read of one job, by its id.
 JOB_READS = {
     "status": lambda service: service.job_status(JOB_ID, full=True),
-    "wait": lambda service: service.wait_for_job(JOB_ID, 1, full=True),
+    "wait": lambda service: service.wait_for_jobs(
+        [JOB_ID], max_wait_seconds=1, full=True
+    ),
     "list": lambda service: service.list_jobs(full=True),
     "errors": lambda service: service.job_errors(JOB_ID),
     "logs": lambda service: service.job_logs(JOB_ID),
@@ -1677,3 +1714,327 @@ def test_no_job_read_names_a_path_in_the_state_directory(tmp_path, read):
     response = read(service).model_dump_json()
 
     assert str(jobs_dir) not in response
+
+
+# -- several jobs in one call -------------------------------------------
+
+# Two combos of the unit fixture's scenario, both in the lxd pool.
+JAMMY_CONTAINER = Combo(release="jammy", machine_type="lxd-container")
+NOBLE_VM = Combo(release="noble", machine_type="lxd-vm")
+# A combo the unit fixture's scenario does not run on.
+FOCAL_CONTAINER = Combo(release="focal", machine_type="lxd-container")
+
+
+def job_dirs(jobs_dir, *besides):
+    """Every job's directory under ``jobs_dir``, leaving out ``besides``."""
+    return sorted(
+        path.name for path in jobs_dir.iterdir() if path.name not in besides
+    )
+
+
+def test_run_jobs_queues_one_job_per_combo_in_order(tmp_path):
+    service = queue_service(tmp_path, FakeJobLauncher(tmp_path), ["j1", "j2"])
+
+    started = service.run_jobs(
+        ATTACH_PATH, UNIT_SCENARIO, [JAMMY_CONTAINER, NOBLE_VM]
+    )
+
+    # The lxd pool has one lane, so the second job waits for the first.
+    assert started == RunJobsResponse(
+        jobs=[
+            StartedJob(job_id="j1", state=JobState.RUNNING),
+            StartedJob(job_id="j2", state=JobState.QUEUED, queue_position=1),
+        ]
+    )
+    assert [
+        (row.job_id, row.release, row.machine_type)
+        for row in (service.job_status("j1"), service.job_status("j2"))
+    ] == [("j1", "jammy", "lxd-container"), ("j2", "noble", "lxd-vm")]
+
+
+@pytest.mark.parametrize(
+    "combos",
+    [
+        pytest.param(
+            [JAMMY_CONTAINER, FOCAL_CONTAINER], id="a combo of no unit"
+        ),
+        pytest.param(
+            [JAMMY_CONTAINER, JAMMY_CONTAINER], id="a repeated combo"
+        ),
+        pytest.param([], id="no combo"),
+    ],
+)
+def test_run_jobs_refuses_a_bad_list_and_queues_nothing(tmp_path, combos):
+    launcher = FakeJobLauncher(tmp_path)
+    service = queue_service(tmp_path, launcher, ["j1", "j2"])
+
+    with pytest.raises(JobServiceError):
+        service.run_jobs(ATTACH_PATH, UNIT_SCENARIO, combos)
+
+    assert (launcher.calls, job_dirs(tmp_path, "repo")) == ([], [])
+
+
+# More combos than one call takes, each different, so only the limit
+# refuses them.
+TOO_MANY_COMBOS = [
+    Combo(release="r{}".format(n), machine_type="lxd-container")
+    for n in range(MAX_JOBS_PER_CALL + 1)
+]
+
+
+def test_run_jobs_refuses_too_many_combos_before_reading_the_feature(
+    tmp_path,
+):
+    service = unreadable_checkout(tmp_path)
+
+    with pytest.raises(JobServiceError) as error:
+        service.run_jobs(BROKEN.path, UNIT_SCENARIO, TOO_MANY_COMBOS)
+
+    # Refused for the list itself: reading the broken feature would raise
+    # UnreadableFeatureError instead.
+    assert type(error.value) is JobServiceError
+
+
+class SecondInvocationBreaks(FakeFramework):
+    """A feature file that parses for the catalog and for the first job,
+    then breaks before the second job reads it."""
+
+    def __init__(self, error, **kwargs):
+        super().__init__(**kwargs)
+        self._error = error
+        self._invocations = 0
+
+    def invocation(self, repo_root, unit, report):
+        self._invocations += 1
+        if self._invocations == 2:
+            raise self._error
+        return super().invocation(repo_root, unit, report)
+
+
+# The catalog's attach feature, on both lxd combos.
+ATTACH_ON_TWO_COMBOS = dataclasses.replace(
+    ATTACH,
+    scenarios=[
+        dataclasses.replace(
+            ATTACH.scenarios[0],
+            combos=[
+                catalog.Combo("jammy", "lxd-container"),
+                catalog.Combo("noble", "lxd-vm"),
+            ],
+        )
+    ],
+)
+
+
+def test_run_jobs_queues_nothing_when_the_feature_breaks_midway(tmp_path):
+    broke = catalog.UnreadableFeature(path=ATTACH_PATH, error=PARSE_ERROR)
+    launcher = FakeJobLauncher(tmp_path)
+    issued = iter(["j1", "j2"])
+    service = _make_service(
+        FakeWorkspace(repo_root=tmp_path, jobs_dir=tmp_path),
+        framework=SecondInvocationBreaks(
+            FeatureParseError(broke), catalog=[ATTACH_ON_TWO_COMBOS]
+        ),
+        launcher=launcher,
+        new_job_id=lambda: next(issued),
+    )
+
+    with pytest.raises(UnreadableFeatureError) as error:
+        service.run_jobs(
+            ATTACH_PATH, UNIT_SCENARIO, [JAMMY_CONTAINER, NOBLE_VM]
+        )
+
+    assert error.value.feature == broke
+    # Neither the first job nor the one whose invocation broke is left.
+    assert (launcher.calls, job_dirs(tmp_path)) == ([], [])
+
+
+class SecondRequestFails(LocalJobResultStore):
+    """A job store that cannot write the second job's request."""
+
+    def __init__(self, jobs_dir):
+        super().__init__(jobs_dir)
+        self._requests = 0
+
+    def write_request(self, job_id, request):
+        self._requests += 1
+        if self._requests == 2:
+            raise OSError("disk full")
+        super().write_request(job_id, request)
+
+
+class SecondRequestFailsFactory:
+    def __init__(self):
+        self.store = None
+
+    def bind(self, jobs_dir):
+        # One store for the whole call, so its count spans every job.
+        if self.store is None:
+            self.store = SecondRequestFails(jobs_dir)
+        return self.store
+
+
+def test_run_jobs_queues_nothing_when_a_request_cannot_be_written(tmp_path):
+    launcher = FakeJobLauncher(tmp_path)
+    service = queue_service(
+        tmp_path,
+        launcher,
+        ["j1", "j2"],
+        ports=dict(results=SecondRequestFailsFactory()),
+    )
+
+    with pytest.raises(JobServiceError):
+        service.run_jobs(
+            ATTACH_PATH, UNIT_SCENARIO, [JAMMY_CONTAINER, NOBLE_VM]
+        )
+
+    assert (launcher.calls, job_dirs(tmp_path, "repo")) == ([], [])
+
+
+# A clock that moves 10 seconds each time it is read, so every wait in
+# these tests reaches its deadline rather than hanging.
+def ticking_clock():
+    return itertools.count(step=10).__next__
+
+
+def two_running_jobs(tmp_path, launcher, **ports):
+    """A service with jobs j1 and j2 both running, and its clock
+    ticking."""
+    ports.setdefault("monotonic", ticking_clock())
+    service = queue_service(
+        tmp_path, launcher, ["j1", "j2"], ports=ports, lxd=2
+    )
+    service.run_jobs(ATTACH_PATH, UNIT_SCENARIO, [JAMMY_CONTAINER, NOBLE_VM])
+    return service
+
+
+def states(waited):
+    return [(row.job_id, row.state) for row in waited.jobs], waited.timed_out
+
+
+def test_a_wait_until_any_returns_once_one_job_ends(tmp_path):
+    launcher = FakeJobLauncher(tmp_path)
+    service = two_running_jobs(
+        tmp_path, launcher, sleep=lambda seconds: launcher.finish("j2")
+    )
+
+    # Long enough for one sleep, not two.
+    waited = service.wait_for_jobs(
+        ["j1", "j2"], WaitUntil.ANY, max_wait_seconds=15
+    )
+
+    assert states(waited) == (
+        [("j1", JobState.RUNNING), ("j2", JobState.FINISHED)],
+        False,
+    )
+
+
+def test_a_wait_until_all_returns_once_every_job_ends(tmp_path):
+    launcher = FakeJobLauncher(tmp_path)
+    ending = iter(["j1", "j2"])
+    service = two_running_jobs(
+        tmp_path,
+        launcher,
+        sleep=lambda seconds: launcher.finish(next(ending)),
+    )
+
+    # Long enough for two sleeps, not three.
+    waited = service.wait_for_jobs(
+        ["j1", "j2"], WaitUntil.ALL, max_wait_seconds=25
+    )
+
+    assert states(waited) == (
+        [("j1", JobState.FINISHED), ("j2", JobState.FINISHED)],
+        False,
+    )
+
+
+def test_a_job_that_had_already_ended_counts_for_any(tmp_path):
+    launcher = FakeJobLauncher(tmp_path)
+    sleeps = []
+    service = two_running_jobs(tmp_path, launcher, sleep=sleeps.append)
+    launcher.finish("j1")
+
+    waited = service.wait_for_jobs(["j1", "j2"], WaitUntil.ANY)
+
+    assert (states(waited), sleeps) == (
+        ([("j1", JobState.FINISHED), ("j2", JobState.RUNNING)], False),
+        [],
+    )
+
+
+def test_a_wait_until_all_that_runs_out_returns_every_job(tmp_path):
+    launcher = FakeJobLauncher(tmp_path)
+    service = two_running_jobs(tmp_path, launcher)
+    launcher.finish("j1")
+
+    waited = service.wait_for_jobs(
+        ["j1", "j2"], WaitUntil.ALL, max_wait_seconds=5
+    )
+
+    assert states(waited) == (
+        [("j1", JobState.FINISHED), ("j2", JobState.RUNNING)],
+        True,
+    )
+
+
+def ended_jobs(tmp_path, job_ids):
+    """A service over ``job_ids``, each killed before it started."""
+    store = LocalJobResultStore(tmp_path)
+    for job_id in job_ids:
+        store.write_request(
+            job_id, JobRequest(job_id=job_id, machine_type="lxd-container")
+        )
+        store.write_result(job_id, killed_result("T1"))
+    return job_service(tmp_path, FakeJobLauncher(tmp_path))
+
+
+AT_THE_LIMIT = ["job-{}".format(n) for n in range(MAX_JOBS_PER_CALL)]
+
+
+def test_a_wait_takes_as_many_jobs_as_the_limit(tmp_path):
+    service = ended_jobs(tmp_path, AT_THE_LIMIT)
+
+    waited = service.wait_for_jobs(AT_THE_LIMIT)
+
+    assert [row.job_id for row in waited.jobs] == AT_THE_LIMIT
+
+
+def test_a_job_named_more_times_than_the_limit_is_returned_once(tmp_path):
+    service = ended_jobs(tmp_path, [JOB_ID])
+
+    waited = service.wait_for_jobs([JOB_ID] * (MAX_JOBS_PER_CALL + 1))
+
+    assert [row.job_id for row in waited.jobs] == [JOB_ID]
+
+
+def test_one_unknown_job_refuses_the_whole_wait(tmp_path):
+    sleeps = []
+    service = two_running_jobs(
+        tmp_path, FakeJobLauncher(tmp_path), sleep=sleeps.append
+    )
+
+    with pytest.raises(UnknownJobError):
+        service.wait_for_jobs(["j1", "nope"])
+
+    assert sleeps == []
+
+
+@pytest.mark.parametrize(
+    "job_ids",
+    [
+        pytest.param([], id="no job"),
+        pytest.param(
+            ["j{}".format(n) for n in range(MAX_JOBS_PER_CALL + 1)],
+            id="too many jobs",
+        ),
+    ],
+)
+def test_a_wait_refuses_a_bad_list(tmp_path, job_ids):
+    service = two_running_jobs(tmp_path, FakeJobLauncher(tmp_path))
+
+    with pytest.raises(JobServiceError) as error:
+        service.wait_for_jobs(job_ids)
+
+    # Refused for the list itself, before any job is looked up.
+    assert type(error.value) is JobServiceError

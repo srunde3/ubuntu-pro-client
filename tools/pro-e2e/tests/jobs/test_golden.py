@@ -270,11 +270,11 @@ def test_a_waited_job_s_key_order(tmp_path, full, keys):
 
     payload = (
         _service(tmp_path, launcher)
-        .wait_for_job(
-            job_id, max_wait_seconds=5, poll_interval_seconds=0.01, full=full
+        .wait_for_jobs(
+            [job_id], max_wait_seconds=5, poll_interval_seconds=0.01, full=full
         )
         .model_dump(mode="json")
     )
 
-    assert list(payload) == ["job", "timed_out"]
-    assert list(payload["job"]) == keys
+    assert list(payload) == ["jobs", "timed_out"]
+    assert list(payload["jobs"][0]) == keys

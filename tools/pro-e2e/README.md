@@ -23,21 +23,22 @@ other.
   - Optional `release`, `machine_type` and `tag` filters.
   - Returns each match's `feature`, `name`, `line`, `type`, `tags`, required config, and `combo_count`, how many of its combos satisfy the filters; `full` adds those `combos`.
   - `limit` caps the matches (default 20 over MCP, 50 from the CLI), with `total` and `truncated` alongside; `limit_clamped` is set when a value above the server max was capped.
-- `run_job` -- queues one unit to run in the background: one scenario on one release and one machine type.
-  - Returns a `job_id` and its `state`: `running` when its pool had a free lane, else `queued` with `queue_position` (1 is next in its pool). A queued job starts by itself when a lane frees; see [How a job runs](#how-a-job-runs).
-  - `feature`, `scenario`, `release` and `machine_type` are all required. `scenario` is a scenario's exact name, as `describe_feature` lists it, and the scenario must cover that release and machine type. The job runs that scenario's rows for that combo and no other scenario.
-  - A selection that matches no unit is rejected, and so is one that matches more than one: two scenarios with the same name that both cover the combo, which behave would run together.
-  - The job runs in its own session with no stdin, so `kill_job` stops it and everything it started.
+- `run_jobs` -- queues one job per combo of one scenario, to run in the background: each job is one unit, the scenario on one release and one machine type.
+  - Returns `jobs`, in the order of `combos`: each one's `job_id` and `state`, `running` when its pool had a free lane, else `queued` with `queue_position` (1 is next in its pool). A queued job starts by itself when a lane frees; see [How a job runs](#how-a-job-runs).
+  - `feature`, `scenario` and `combos` (each a `release` and `machine_type`, at most 50) are required. `scenario` is a scenario's exact name, as `describe_feature` lists it, and the scenario must cover every combo. Each job runs that scenario's rows for its combo and no other scenario.
+  - Every combo is checked before any job is queued. A combo that matches no unit is refused, and so is one that matches more than one: two scenarios with the same name that both cover the combo, which behave would run together. A refused combo, a combo given twice, or a failure to queue leaves no job queued, and the error names each refused combo.
+  - Each job runs in its own session with no stdin, so `kill_job` stops it and everything it started.
   - Optional `install_from` controls where `ubuntu-pro-client` is installed from before the scenario runs (sets `UACLIENT_BEHAVE_INSTALL_FROM` for the behave subprocess). Allowed values: `local` (default), `archive`, `daily`, `staging`, `stable`, `proposed`.
-  - The job's record holds `repo`: the checkout's `root`, and its git `commit`, `branch` and `dirty` flag when the job started (the last three `null` when it isn't a git checkout), so results can be correlated back to the exact code tested.
+  - Each job's record holds `repo`: the checkout's `root`, and its git `commit`, `branch` and `dirty` flag when the job started (the last three `null` when it isn't a git checkout), so results can be correlated back to the exact code tested.
 - `list_jobs` -- lists jobs and what came of them, read off disk, so a job started by another server, by the CLI, or before a restart is listed and its state is current. See [A job's result](#a-jobs-result).
   - Queued and running jobs come first, then ended ones (finished, interrupted or unreadable), each group most recently queued first. `limit` caps the whole list, with `total` and `truncated` alongside; it must be positive, and values above the server max are capped, with `limit_clamped` set.
   - A brief row (`JobRow`, the default) has `job_id`, `state`, `interruption` (`killed` or `died`, for an interrupted job), `error` (for an unreadable job: which of its files cannot be read, and why), the unit (`feature`, `scenario`, `release`, `machine_type`), `outcome`, `reason`, the `instances` that did not pass (`id`, `status`, `reason`), each failure without its traceback, `campaign_id`, `queue_position` (queued only) and `finished_at`.
   - `full: true` gives full rows (`FullJobRow`): every instance with its name, each failure with its `traceback`, and `returncode`, `queued_at`, `started_at`, `install_from`, `repo` and `config` (each secret shown only as `<set>`).
   - `pools` gives each pool's max jobs and busy lanes, which is why a job is queued.
   - Optional `job_ids`, `feature`, `scenario` (exact name), `release`, `machine_type`, and `state` filters. An unknown `job_id` is rejected. A job whose request cannot be read matches only `job_ids` and `state`.
-- `wait_for_job` -- waits for a queued or running job to end.
-  - Returns the job's `list_jobs` row as `job`, brief or with `full`, with `state` `finished` and its result, `interrupted`, or `unreadable`. If the wait runs out first, it returns the job as it stands, `queued` or `running`, with `timed_out: true`; call it again to keep waiting.
+- `wait_for_jobs` -- waits until any or all of up to 50 jobs have ended.
+  - `until` is `all` (the default) or `any`. A job that had already ended counts, so to follow several jobs, pass only those still open. A job named twice is waited for once; an unknown job refuses the call before any wait.
+  - Returns `jobs`, each job's `list_jobs` row in the order given, brief or with `full`. If the wait runs out first, it returns every job as it stands, with `timed_out: true`; call it again to keep waiting.
   - `max_wait_seconds` defaults to the server's `PRO_E2E_MCP_POLL_TIMEOUT`, and a longer wait is rejected; see [Environment variables](#environment-variables).
 - `job_errors` -- what went wrong in a job, from its log: every traceback, hook error and failed assertion in the order they happened, each with its line range, the failing step above it, and the exception raised.
   - The first region is usually the cause and later ones its consequences; `errors` is capped with `errors_total` alongside, long regions and lines are elided.
@@ -48,6 +49,7 @@ other.
   - `truncated` says the `lines` budget cut something.
 - `kill_job` -- kills a queued or running job, whichever process started it. The job ends `interrupted` with `interruption` `killed`, never as a failure; `killed` is false when there was nothing to stop.
   - It returns once the kill is sent. A running job's behave is interrupted and runs its cleanup, which deletes the machines it made, so the job stays `running` until that ends, for up to 5 minutes; see [How a job runs](#how-a-job-runs).
+- `show_config` -- the checkout's config, read-only: each pool's `max_jobs` and `busy` lanes, and the behave options set, each secret shown only as `<set>`. Only the user changes it, with `pro-e2e config`; see [Configuration](#configuration).
 
 A filter value nothing has is rejected rather than answered with an empty
 list, and the error names the tool that lists the valid values:
@@ -126,7 +128,7 @@ the bundle, by a marker naming its option, such as
 
 Everything is also usable without the server through the `pro-e2e`
 CLI, whose commands are the tools' own under noun-first names (`job run`
-for `run_job`, `campaign status` for `campaign_status`), reading and
+for `run_jobs`, `campaign status` for `campaign_status`), reading and
 writing the same files. See the
 [CLI reference](../../dev-docs/reference/pro_e2e_cli.md), and
 [pro_e2e/campaign/README.md](pro_e2e/campaign/README.md) for the record
@@ -221,9 +223,9 @@ The server reads these at startup:
 
 - `PRO_E2E_MCP_HOST`: host to bind. Defaults to `127.0.0.1`.
 - `PRO_E2E_MCP_PORT`: port to bind. Defaults to `8000`.
-- `PRO_E2E_MCP_POLL_TIMEOUT`: longest wait `wait_for_job` and
+- `PRO_E2E_MCP_POLL_TIMEOUT`: longest wait `wait_for_jobs` and
   `await_campaign_events` may be asked for, in seconds, and how long
-  `wait_for_job` waits by default. Defaults to `60`, and must be between 1
+  `wait_for_jobs` waits by default. Defaults to `60`, and must be between 1
   and 120 -- the real ceiling is the MCP client's own request timeout, which
   varies per host. A call asking for longer is rejected rather than quietly
   shortened.
@@ -235,7 +237,7 @@ The server reads these at startup:
   checkout it runs from). The `pro-e2e` command reads it too.
 
 The catalog tools (`list_features`, `describe_feature`, `list_dimensions`,
-`find_scenarios`), `run_job` and `create_campaign` accept a `repo_root`
+`find_scenarios`), `run_jobs` and `create_campaign` accept a `repo_root`
 parameter:
 
 - `repo_root`: the checkout to read feature files from and run behave in. If a call omits it, the server falls back to `UBUNTU_PRO_CLIENT_REPO`, then to the checkout it runs from. It never moves where the server writes.
@@ -260,7 +262,7 @@ bundle on the server's host and attaches it to a bug.
 
 ## How a job runs
 
-A job is queued first: `run_job` writes its `request.json` and then
+A job is queued first: `run_jobs` writes its `request.json` and then
 reconciles. **Reconcile** is one short step, run under `reconcile.lock` by
 whichever process calls it: it reads the config and every job's files, and
 starts the oldest queued jobs in each pool on that pool's free lanes. Pools
@@ -381,7 +383,7 @@ this tool's.
 ## A job's result
 
 A job's result is decided once, when uv exits, from the job's files, and
-every reader gets that one result: `wait_for_job`, `list_jobs` and
+every reader gets that one result: `wait_for_jobs`, `list_jobs` and
 campaigns.
 
 When a job is queued, its request records the unit's own instances: one per
