@@ -377,7 +377,7 @@ class TestFilters:
         statuses = reduce_units(
             [*plan(UNIT_A, UNIT_B), *tried(UNIT_A, FIRST_JOB, "failed")]
         )
-        filters = Filters(state=("failed",))
+        filters = Filters(states=("failed",))
 
         kept = [s.unit for s in statuses if filters.matches(s)]
 

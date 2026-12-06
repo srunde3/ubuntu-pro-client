@@ -71,7 +71,7 @@ def header(**overrides):
         "at": AT,
         "campaign_id": "1234567",
         "repo": RepoState(root="/repo", commit="abc", branch="main"),
-        "scope": Scope(release=("jammy",)),
+        "scope": Scope(releases=("jammy",)),
         "max_jobs": {Pool.LXD: 1},
     }
     fields.update(overrides)
@@ -91,10 +91,10 @@ def _stored_header(drop=None, **overrides):
             "dirty": None,
         },
         "scope": {
-            "feature": [],
-            "scenario": [],
-            "release": [],
-            "machine_type": [],
+            "features": [],
+            "scenarios": [],
+            "releases": [],
+            "machine_types": [],
         },
         "install_from": "local",
         "max_jobs": {"lxd": 1},

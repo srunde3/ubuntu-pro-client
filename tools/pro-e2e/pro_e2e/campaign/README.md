@@ -76,7 +76,9 @@ supports rather than a Cartesian product.
 
 `create` defines scope once, from repeatable `--release`, `--machine-type`,
 `--feature`, and `--scenario` filters; omitting them all yields the full
-campaign. `--campaign-id` is an opaque label -- for SRU work it is the
+campaign. The record keeps the scope as lists named `features`,
+`scenarios`, `releases` and `machine_types`, an empty list meaning every
+value, and the responses and the export name them the same way. `--campaign-id` is an opaque label -- for SRU work it is the
 Launchpad bug number, but the record attaches no meaning to it.
 
 ## Usage

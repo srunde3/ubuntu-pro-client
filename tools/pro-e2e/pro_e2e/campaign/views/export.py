@@ -98,7 +98,7 @@ def _scope_line(
     header: CampaignRecord, statuses: Sequence[UnitHistory]
 ) -> str:
     releases = ordered_releases(
-        {s.unit.release for s in statuses}, header.scope.release
+        {s.unit.release for s in statuses}, header.scope.releases
     )
     machine_types = sorted({s.unit.machine_type for s in statuses})
     features = sorted({s.unit.feature for s in statuses})
@@ -172,7 +172,7 @@ def render_summary(
     missing_jobs: Iterable[str] = (),
 ) -> str:
     """SUMMARY.md: what ran and what passed."""
-    release_order = header.scope.release
+    release_order = header.scope.releases
     missing = set(missing_jobs)
     passed = [s for s in statuses if s.state == UnitState.PASSED]
     not_passed = [s for s in statuses if s.state != UnitState.PASSED]

@@ -125,10 +125,10 @@ class TestCreateCampaign:
         )
 
         assert features.seen_scope == Scope(
-            feature=("features/a.feature",),
-            scenario=("A",),
-            release=("jammy",),
-            machine_type=("lxd-container",),
+            features=("features/a.feature",),
+            scenarios=("A",),
+            releases=("jammy",),
+            machine_types=("lxd-container",),
         )
 
     def test_it_starts_nothing(self, service, store):
@@ -459,7 +459,7 @@ class TestCampaignStatus:
         create(service)
 
         status = service.campaign_status(
-            campaign_id="1234567", filters=Filters(release=("noble",))
+            campaign_id="1234567", filters=Filters(releases=("noble",))
         )
 
         assert status.counts.unattempted == 1
@@ -473,7 +473,7 @@ class TestCampaignStatus:
 
         with pytest.raises(CampaignError):
             getattr(service, query)(
-                campaign_id="1234567", filters=Filters(release=("noble",))
+                campaign_id="1234567", filters=Filters(releases=("noble",))
             )
 
     def test_a_state_filter_selects_units(self, service, store):
@@ -488,7 +488,7 @@ class TestCampaignStatus:
         )
 
         listed = service.list_units(
-            campaign_id="1234567", filters=Filters(state=("passed",))
+            campaign_id="1234567", filters=Filters(states=("passed",))
         )
 
         assert [u.state for u in listed.units] == ["passed"]
@@ -514,7 +514,7 @@ class TestCampaignStatus:
 
         status = service.campaign_status(campaign_id="1234567", full=True)
 
-        assert (status.scope.release, status.repo.commit) == (
+        assert (status.scope.releases, status.repo.commit) == (
             ["jammy"],
             "abc123",
         )
@@ -606,7 +606,7 @@ class TestUnitHistory:
         finish(store, UNITS[0], "job2", "passed")
 
         result = service.unit_history(
-            campaign_id="1234567", filters=Filters(release=("jammy",))
+            campaign_id="1234567", filters=Filters(releases=("jammy",))
         )
         attempts = result.units[0].attempts
 
@@ -820,10 +820,10 @@ class TestAwaitEvents:
                 True,
                 {
                     "scope": {
-                        "feature": [],
-                        "scenario": [],
-                        "release": ["jammy"],
-                        "machine_type": [],
+                        "features": [],
+                        "scenarios": [],
+                        "releases": ["jammy"],
+                        "machine_types": [],
                     }
                 },
                 "scope_size",

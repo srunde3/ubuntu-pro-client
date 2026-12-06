@@ -465,7 +465,7 @@ class TestReconcile:
         jobs.finish("job1")
         campaigns.reconcile()
         campaigns.retry_units(
-            campaign_id=CAMPAIGN, filters=Filters(state=("passed",))
+            campaign_id=CAMPAIGN, filters=Filters(states=("passed",))
         )
         assert state(store) == CampaignState.FINISHING
 
@@ -930,7 +930,7 @@ class TestRetryUnits:
         campaigns.reconcile()
 
         response = campaigns.retry_units(
-            campaign_id=CAMPAIGN, filters=Filters(state=("passed",))
+            campaign_id=CAMPAIGN, filters=Filters(states=("passed",))
         )
 
         assert response.retried == 1
@@ -943,7 +943,7 @@ class TestRetryUnits:
         campaigns.reconcile()
 
         response = campaigns.retry_units(
-            campaign_id=CAMPAIGN, filters=Filters(release=("jammy",))
+            campaign_id=CAMPAIGN, filters=Filters(releases=("jammy",))
         )
 
         assert {u.release for u in response.units} == {"jammy"}
@@ -958,7 +958,7 @@ class TestRetryUnits:
 
         with pytest.raises(CampaignError):
             campaigns.retry_units(
-                campaign_id=CAMPAIGN, filters=Filters(release=("nobel",))
+                campaign_id=CAMPAIGN, filters=Filters(releases=("nobel",))
             )
         assert records_of(store, RetryRecord) == []
 
@@ -969,7 +969,7 @@ class TestRetryUnits:
         with pytest.raises(CampaignError):
             campaigns.retry_units(
                 campaign_id=CAMPAIGN,
-                filters=Filters(state=(UnitState.IN_FLIGHT,)),
+                filters=Filters(states=(UnitState.IN_FLIGHT,)),
             )
 
     def test_matching_nothing_is_rejected(self, campaigns, store):

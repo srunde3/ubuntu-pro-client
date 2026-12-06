@@ -183,7 +183,7 @@ class TestInit:
         campaign = run(["campaign", "status", "--full"])
 
         assert campaign["campaign_id"] == "records"
-        assert campaign["scope"]["release"] == ["jammy"]
+        assert campaign["scope"]["releases"] == ["jammy"]
         assert campaign["repo"]["root"] == str(repo)
         assert campaign["created_at"].endswith("Z")
 
@@ -383,7 +383,7 @@ class TestAddressing:
     def test_full_status_reports_the_campaign_s_scope(self, planned, run):
         result = run(["campaign", "status", "--full"])
 
-        assert result["scope"]["release"] == []
+        assert result["scope"]["releases"] == []
 
 
 class TestQueries:

@@ -333,7 +333,7 @@ async def test_full_campaign_status_adds_the_scope(repo):
 
     payload = result_json(result)
 
-    assert payload["scope"]["release"] == []
+    assert payload["scope"]["releases"] == []
 
 
 @pytest.mark.asyncio

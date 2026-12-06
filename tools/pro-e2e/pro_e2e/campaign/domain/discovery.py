@@ -63,29 +63,29 @@ def discover_units(
     unreadable_in_scope = {
         path: error
         for path, error in unreadable.items()
-        if not scope.feature or path in scope.feature
+        if not scope.features or path in scope.features
     }
     if unreadable_in_scope:
         raise UnreadableFeaturesError(unreadable_in_scope)
     reject_unknown(
-        scope.release,
+        scope.releases,
         {release for s in scenarios for release, _ in s.combos},
         "release",
     )
     reject_unknown(
-        scope.machine_type,
+        scope.machine_types,
         {machine_type for s in scenarios for _, machine_type in s.combos},
         "machine_type",
     )
-    reject_unknown(scope.feature, set(features), "feature")
+    reject_unknown(scope.features, set(features), "feature")
     reject_unknown(
-        scope.scenario,
+        scope.scenarios,
         {
             s.scenario
             for s in scenarios
-            if not scope.feature or s.feature in scope.feature
+            if not scope.features or s.feature in scope.features
         },
-        "scenario in the features in scope" if scope.feature else "scenario",
+        "scenario in the features in scope" if scope.features else "scenario",
     )
 
     # Which scenarios offer each unit. A unit is keyed by its scenario's

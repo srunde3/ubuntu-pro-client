@@ -311,11 +311,11 @@ def _unit_filters(
     states: list[str],
 ) -> Filters:
     return Filters(
-        feature=tuple(features),
-        scenario=tuple(scenarios),
-        release=tuple(releases),
-        machine_type=tuple(machine_types),
-        state=tuple(states),
+        features=tuple(features),
+        scenarios=tuple(scenarios),
+        releases=tuple(releases),
+        machine_types=tuple(machine_types),
+        states=tuple(states),
     )
 
 

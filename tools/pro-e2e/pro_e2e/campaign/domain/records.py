@@ -229,18 +229,13 @@ CAMPAIGN_FIELDS = (
 REPO_FIELDS = ("root", "commit", "branch", "dirty")
 
 
-SCOPE_FIELDS = ("feature", "scenario", "release", "machine_type")
+SCOPE_FIELDS = ("features", "scenarios", "releases", "machine_types")
 
 
 def scope_size(scope: Mapping[str, Sequence[str]]) -> dict[str, int]:
     """How many values each scope filter names, from a scope's dict. Zero
     means unrestricted."""
-    return {
-        "features": len(scope["feature"]),
-        "scenarios": len(scope["scenario"]),
-        "releases": len(scope["release"]),
-        "machine_types": len(scope["machine_type"]),
-    }
+    return {name: len(scope[name]) for name in SCOPE_FIELDS}
 
 
 class CampaignError(ValueError):
@@ -536,27 +531,28 @@ class UnitHistory:
 class Scope:
     """The units a campaign was created over. Empty means unrestricted."""
 
-    feature: tuple[str, ...] = ()
-    scenario: tuple[str, ...] = ()
-    release: tuple[str, ...] = ()
-    machine_type: tuple[str, ...] = ()
+    features: tuple[str, ...] = ()
+    scenarios: tuple[str, ...] = ()
+    releases: tuple[str, ...] = ()
+    machine_types: tuple[str, ...] = ()
 
     def matches_unit(self, unit: Unit) -> bool:
         return (
-            (not self.feature or unit.feature in self.feature)
-            and (not self.scenario or unit.scenario in self.scenario)
-            and (not self.release or unit.release in self.release)
+            (not self.features or unit.feature in self.features)
+            and (not self.scenarios or unit.scenario in self.scenarios)
+            and (not self.releases or unit.release in self.releases)
             and (
-                not self.machine_type or unit.machine_type in self.machine_type
+                not self.machine_types
+                or unit.machine_type in self.machine_types
             )
         )
 
     def as_dict(self) -> dict[str, list[str]]:
         return {
-            "feature": list(self.feature),
-            "scenario": list(self.scenario),
-            "release": list(self.release),
-            "machine_type": list(self.machine_type),
+            "features": list(self.features),
+            "scenarios": list(self.scenarios),
+            "releases": list(self.releases),
+            "machine_types": list(self.machine_types),
         }
 
 
@@ -564,7 +560,7 @@ class Scope:
 class Filters(Scope):
     """What a list query narrows units by: a scope, and unit states."""
 
-    state: tuple[str, ...] = ()
+    states: tuple[str, ...] = ()
 
     def refuse_unknown(self, units: Iterable[Unit]) -> None:
         """Raise CampaignError for a value no unit of the campaign has, or
@@ -572,21 +568,21 @@ class Filters(Scope):
         typo."""
         units = list(units)
         for label, values, known in (
-            ("feature", self.feature, {u.feature for u in units}),
-            ("scenario", self.scenario, {u.scenario for u in units}),
-            ("release", self.release, {u.release for u in units}),
+            ("feature", self.features, {u.feature for u in units}),
+            ("scenario", self.scenarios, {u.scenario for u in units}),
+            ("release", self.releases, {u.release for u in units}),
             (
                 "machine_type",
-                self.machine_type,
+                self.machine_types,
                 {u.machine_type for u in units},
             ),
         ):
             reject_unknown(values, known, label + " in this campaign")
-        reject_unknown(self.state, STATES, "state")
+        reject_unknown(self.states, STATES, "state")
 
     def matches(self, status: UnitHistory) -> bool:
         return self.matches_unit(status.unit) and (
-            not self.state or status.state in self.state
+            not self.states or status.state in self.states
         )
 
 

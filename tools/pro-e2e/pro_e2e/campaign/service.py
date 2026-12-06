@@ -201,10 +201,10 @@ class CampaignService:
         validate_install_from(install_from)
 
         scope = Scope(
-            feature=tuple(features),
-            scenario=tuple(scenarios),
-            release=tuple(releases),
-            machine_type=tuple(machine_types),
+            features=tuple(features),
+            scenarios=tuple(scenarios),
+            releases=tuple(releases),
+            machine_types=tuple(machine_types),
         )
         units = self._features.discover_units(repo_root, scope)
         if not units:
@@ -297,7 +297,7 @@ class CampaignService:
             records = self._store.read_records(campaign_id)
             statuses = reduce_units(records)
             filters.refuse_unknown(status.unit for status in statuses)
-            wanted = filters.state or PROBLEM_OUTCOMES
+            wanted = filters.states or PROBLEM_OUTCOMES
             selected = [
                 status
                 for status in statuses

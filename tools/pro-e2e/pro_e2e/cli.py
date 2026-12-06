@@ -166,11 +166,11 @@ def _campaign_id(args: argparse.Namespace) -> str:
 
 def _filters(args: argparse.Namespace) -> Filters:
     return Filters(
-        feature=tuple(args.feature or ()),
-        scenario=tuple(args.scenario or ()),
-        release=tuple(args.release or ()),
-        machine_type=tuple(args.machine_type or ()),
-        state=tuple(getattr(args, "state", None) or ()),
+        features=tuple(args.feature or ()),
+        scenarios=tuple(args.scenario or ()),
+        releases=tuple(args.release or ()),
+        machine_types=tuple(args.machine_type or ()),
+        states=tuple(getattr(args, "state", None) or ()),
     )
 
 

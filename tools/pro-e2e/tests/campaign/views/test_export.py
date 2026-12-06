@@ -23,7 +23,7 @@ HEADER = CampaignRecord(
     at="2026-10-06T00:00:00Z",
     campaign_id="LP-1",
     repo=RepoState(root="/repo", commit="abc123", branch="main", dirty=True),
-    scope=Scope(release=("noble", "jammy")),
+    scope=Scope(releases=("noble", "jammy")),
     install_from="proposed",
     max_jobs={Pool.LXD: 2},
 )
@@ -99,7 +99,7 @@ class TestCampaignJson:
         assert document["install_from"] == "proposed"
         assert document["state"] == "complete"
         assert document["counts"]["passed"] == 1
-        assert document["scope"]["release"] == ["noble", "jammy"]
+        assert document["scope"]["releases"] == ["noble", "jammy"]
         assert "repo" not in document
         assert "abc123" not in json.dumps(document)
 

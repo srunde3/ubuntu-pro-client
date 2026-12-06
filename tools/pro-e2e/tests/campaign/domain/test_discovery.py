@@ -48,20 +48,20 @@ def test_every_combo_becomes_a_unit():
 
 
 def test_release_filter_selects_a_campaign_slice():
-    units = discover_units(*EXAMPLE, Scope(release=("noble",)))
+    units = discover_units(*EXAMPLE, Scope(releases=("noble",)))
 
     assert units == [Unit(FEATURE, "Runs everywhere", "noble", "lxd-vm")]
 
 
 def test_machine_type_filter_selects_a_campaign_slice():
-    units = discover_units(*EXAMPLE, Scope(machine_type=("lxd-container",)))
+    units = discover_units(*EXAMPLE, Scope(machine_types=("lxd-container",)))
 
     assert {unit.release for unit in units} == {"jammy"}
     assert len(units) == 2
 
 
 def test_filters_combine():
-    scope = Scope(release=("jammy",), scenario=("Runs on containers only",))
+    scope = Scope(releases=("jammy",), scenarios=("Runs on containers only",))
 
     units = discover_units(*EXAMPLE, scope)
 
@@ -80,28 +80,28 @@ def test_a_scenario_listing_a_combo_twice_is_one_unit():
 
 def test_unknown_release_is_rejected():
     with pytest.raises(CampaignError, match="unknown release: bogus"):
-        discover_units(*EXAMPLE, Scope(release=("bogus",)))
+        discover_units(*EXAMPLE, Scope(releases=("bogus",)))
 
 
 def test_unknown_machine_type_is_rejected():
     with pytest.raises(CampaignError, match="unknown machine_type"):
-        discover_units(*EXAMPLE, Scope(machine_type=("lxd-toaster",)))
+        discover_units(*EXAMPLE, Scope(machine_types=("lxd-toaster",)))
 
 
 def test_unknown_feature_is_rejected():
     with pytest.raises(CampaignError, match="unknown feature"):
-        discover_units(*EXAMPLE, Scope(feature=("features/nope.feature",)))
+        discover_units(*EXAMPLE, Scope(features=("features/nope.feature",)))
 
 
 def test_unknown_scenario_is_rejected():
     with pytest.raises(CampaignError):
-        discover_units(*EXAMPLE, Scope(scenario=("Runs everywere",)))
+        discover_units(*EXAMPLE, Scope(scenarios=("Runs everywere",)))
 
 
 def test_a_scenario_only_another_feature_has_is_rejected():
     other = CatalogScenario(SHARED_FEATURE, "Elsewhere", (JAMMY_LXD,))
     features = [FEATURE, SHARED_FEATURE]
-    scope = Scope(feature=(FEATURE,), scenario=("Elsewhere",))
+    scope = Scope(features=(FEATURE,), scenarios=("Elsewhere",))
 
     with pytest.raises(CampaignError):
         discover_units(features, [EVERYWHERE, other], NO_UNREADABLE, scope)
@@ -116,7 +116,7 @@ def test_mistyped_feature_suggests_close_matches():
             features,
             [],
             NO_UNREADABLE,
-            Scope(feature=("features/example7.featur",)),
+            Scope(features=("features/example7.featur",)),
         )
 
     message = str(error.value)
@@ -151,7 +151,7 @@ def test_a_scope_that_leaves_out_the_collision_is_allowed():
     scenarios = [EVERYWHERE, CONTAINERS, *shared(JAMMY_LXD)]
 
     units = discover_units(
-        features, scenarios, NO_UNREADABLE, Scope(feature=(FEATURE,))
+        features, scenarios, NO_UNREADABLE, Scope(features=(FEATURE,))
     )
 
     assert {u.feature for u in units} == {FEATURE}
@@ -159,19 +159,19 @@ def test_a_scope_that_leaves_out_the_collision_is_allowed():
 
 def test_an_unreadable_file_refuses_a_scope_over_every_feature():
     with pytest.raises(UnreadableFeaturesError) as error:
-        discover_units(*WITH_BROKEN, Scope(release=("jammy",)))
+        discover_units(*WITH_BROKEN, Scope(releases=("jammy",)))
 
     assert error.value.unreadable == {BROKEN_FEATURE: PARSE_ERROR}
 
 
 def test_a_scope_naming_an_unreadable_file_is_refused():
     with pytest.raises(UnreadableFeaturesError) as error:
-        discover_units(*WITH_BROKEN, Scope(feature=(BROKEN_FEATURE,)))
+        discover_units(*WITH_BROKEN, Scope(features=(BROKEN_FEATURE,)))
 
     assert error.value.unreadable == {BROKEN_FEATURE: PARSE_ERROR}
 
 
 def test_a_scope_that_leaves_out_an_unreadable_file_is_allowed():
-    units = discover_units(*WITH_BROKEN, Scope(feature=(FEATURE,)))
+    units = discover_units(*WITH_BROKEN, Scope(features=(FEATURE,)))
 
     assert {u.feature for u in units} == {FEATURE}

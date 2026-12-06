@@ -93,10 +93,10 @@ class RepoState(BaseModel):
 class CampaignScope(BaseModel):
     """Filters the campaign was created from. Empty means unrestricted."""
 
-    feature: list[str] = []
-    scenario: list[str] = []
-    release: list[str] = []
-    machine_type: list[str] = []
+    features: list[str] = []
+    scenarios: list[str] = []
+    releases: list[str] = []
+    machine_types: list[str] = []
 
 
 class CampaignSummary(BaseModel):

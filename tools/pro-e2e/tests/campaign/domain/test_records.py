@@ -51,7 +51,7 @@ RECORD_OF_TYPE = {
         repo=RepoState(
             root="/repo", commit="abc123", branch="main", dirty=False
         ),
-        scope=Scope(release=("jammy",)),
+        scope=Scope(releases=("jammy",)),
     ),
     RecordType.PLAN: PlanRecord(UNIT_A, at=AT),
     RecordType.STARTED: StartedRecord(
@@ -271,19 +271,19 @@ class TestStringEnums:
 UNIT_B = Unit("features/b.feature", "B", "noble", "lxd-vm")
 
 
-# For each filter field, a value no unit of [UNIT_A, UNIT_B] has; for state,
-# one that is no unit state.
+# For each filter field, a value no unit of [UNIT_A, UNIT_B] has; for
+# states, one that is no unit state.
 UNKNOWN_FILTER_VALUE = {
-    "feature": "features/c.feature",
-    "scenario": "C",
-    "release": "resolute",
-    "machine_type": "wsl",
-    "state": "errored",
+    "features": "features/c.feature",
+    "scenarios": "C",
+    "releases": "resolute",
+    "machine_types": "wsl",
+    "states": "errored",
 }
 
 
 def test_every_filter_field_has_an_unknown_value():
-    assert set(UNKNOWN_FILTER_VALUE) == {*SCOPE_FIELDS, "state"}
+    assert set(UNKNOWN_FILTER_VALUE) == {*SCOPE_FIELDS, "states"}
 
 
 @pytest.mark.parametrize("field, value", UNKNOWN_FILTER_VALUE.items())
@@ -296,11 +296,11 @@ def test_a_filter_naming_a_value_no_unit_has_is_refused(field, value):
 
 def test_a_filter_naming_only_values_the_units_have_is_accepted():
     filters = Filters(
-        feature=(UNIT_B.feature,),
-        scenario=(UNIT_A.scenario,),
-        release=(UNIT_A.release,),
-        machine_type=(UNIT_B.machine_type,),
-        state=(UnitState.PASSED,),
+        features=(UNIT_B.feature,),
+        scenarios=(UNIT_A.scenario,),
+        releases=(UNIT_A.release,),
+        machine_types=(UNIT_B.machine_type,),
+        states=(UnitState.PASSED,),
     )
 
     filters.refuse_unknown([UNIT_A, UNIT_B])

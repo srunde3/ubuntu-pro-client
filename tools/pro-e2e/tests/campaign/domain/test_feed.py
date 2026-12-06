@@ -45,7 +45,7 @@ JOB_B = "job-b"
 HEADER = CampaignRecord(
     at=AT,
     campaign_id=CAMPAIGN,
-    scope=Scope(release=("jammy", "noble")),
+    scope=Scope(releases=("jammy", "noble")),
     install_from="proposed",
     max_jobs={Pool.LXD: 2},
 )
