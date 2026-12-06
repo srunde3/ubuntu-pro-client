@@ -251,7 +251,7 @@ async def test_campaign_status_filters_by_release(repo):
         await client.call_tool("create_campaign", {"campaign_id": "1234567"})
         result = await client.call_tool(
             "campaign_status",
-            {"campaign_id": "1234567", "release": "noble"},
+            {"campaign_id": "1234567", "releases": ["noble"]},
         )
 
     payload = result_json(result)
@@ -294,6 +294,33 @@ async def test_unit_history_lists_units_in_any_of_the_states(
         )
 
     assert len(result_json(result)["units"]) == selected
+
+
+# The example campaign has two units of one scenario: jammy on
+# lxd-container and noble on lxd-vm. A unit is selected when it has one of
+# the values of every filter given.
+SELECTED_RELEASES = [
+    ({"releases": ["noble"]}, ["noble"]),
+    ({"releases": ["jammy", "noble"]}, ["jammy", "noble"]),
+    ({"machine_types": ["lxd-vm"]}, ["noble"]),
+    ({"machine_types": ["lxd-container", "lxd-vm"]}, ["jammy", "noble"]),
+    ({"releases": ["jammy", "noble"], "machine_types": ["lxd-vm"]}, ["noble"]),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filters, releases", SELECTED_RELEASES)
+async def test_unit_history_selects_units_with_any_of_each_filters_values(
+    repo, filters, releases
+):
+    async with create_connected_server_and_client_session(mcp) as client:
+        await client.call_tool("create_campaign", {"campaign_id": "1234567"})
+        result = await client.call_tool(
+            "unit_history", {"campaign_id": "1234567", **filters}
+        )
+
+    units = result_json(result)["units"]
+    assert sorted(unit["release"] for unit in units) == releases
 
 
 @pytest.mark.asyncio
@@ -562,7 +589,8 @@ async def test_unit_history_lists_every_attempt(repo, jobs):
         settle(jobs)
 
         result = await client.call_tool(
-            "unit_history", {"campaign_id": "1234567", "release": "jammy"}
+            "unit_history",
+            {"campaign_id": "1234567", "releases": ["jammy"]},
         )
 
     payload = result_json(result)
@@ -684,20 +712,32 @@ async def test_an_unknown_event_kind_is_an_error(repo, jobs):
     assert "unknown event kind" in result_error_text(result)
 
 
+# A value no unit of the campaign has, for each filter: the campaign is
+# jammy's one unit, so noble and lxd-vm are outside it.
+OUTSIDE_THE_CAMPAIGN = [
+    ("features", "features/absent.feature", "feature"),
+    ("scenarios", "Runs nowhere", "scenario"),
+    ("releases", "noble", "release"),
+    ("machine_types", "lxd-vm", "machine_type"),
+]
+
+
 @pytest.mark.asyncio
-async def test_a_filter_value_outside_the_campaign_is_refused(repo):
+@pytest.mark.parametrize("name, value, label", OUTSIDE_THE_CAMPAIGN)
+async def test_a_filter_value_outside_the_campaign_is_refused(
+    repo, name, value, label
+):
     async with create_connected_server_and_client_session(mcp) as client:
         await client.call_tool(
             "create_campaign",
             {"campaign_id": "1234567", "releases": ["jammy"]},
         )
         result = await client.call_tool(
-            "campaign_status", {"campaign_id": "1234567", "release": "noble"}
+            "campaign_status", {"campaign_id": "1234567", name: [value]}
         )
 
     error_text = result_error_text(result)
-    assert "unknown release in this campaign: noble" in error_text
-    assert "known values: jammy" in error_text
+    assert "unknown {} in this campaign: {}".format(label, value) in error_text
 
 
 @pytest.mark.asyncio

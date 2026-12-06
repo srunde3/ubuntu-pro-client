@@ -61,9 +61,10 @@ list, and the error names the tool that lists the valid values:
   that the checkout's feature files have, or that some job ran.
 - `create_campaign` takes the releases, machine types and features the
   checkout's feature files have, and the scenarios of the features in scope.
-- `campaign_status`, `unit_history` and `retry_units` take a `feature`,
-  `scenario`, `release` or `machine_type` that some unit of the campaign
-  has, and `states`, a list of unit states, of which a unit may be in any.
+- `campaign_status`, `unit_history` and `retry_units` take lists of
+  `features`, `scenarios`, `releases` and `machine_types` that some unit of
+  the campaign has, and of unit `states`. A unit is selected when it has
+  one of the values of every list given.
 
 Campaign tools are listed under [Campaigns](#campaigns).
 

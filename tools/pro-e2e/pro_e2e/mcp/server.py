@@ -278,6 +278,46 @@ CampaignIdArg = Annotated[
     str, Field(description="A campaign id from list_campaigns.")
 ]
 
+# Which of a campaign's units a campaign tool selects. A unit is selected
+# when it has one of the values of every list given.
+UnitFeatures = Annotated[
+    list[str], Field(description="Only units of these feature file paths.")
+]
+UnitScenarios = Annotated[
+    list[str], Field(description="Only units of these exact scenario names.")
+]
+UnitReleases = Annotated[
+    list[str], Field(description="Only units on these releases.")
+]
+UnitMachineTypes = Annotated[
+    list[str], Field(description="Only units on these machine types.")
+]
+UnitStates = Annotated[
+    list[str],
+    Field(
+        description=(
+            "Only units in these states: unattempted, in_flight, passed, "
+            "failed, skipped, error."
+        )
+    ),
+]
+
+
+def _unit_filters(
+    features: list[str],
+    scenarios: list[str],
+    releases: list[str],
+    machine_types: list[str],
+    states: list[str],
+) -> Filters:
+    return Filters(
+        feature=tuple(features),
+        scenario=tuple(scenarios),
+        release=tuple(releases),
+        machine_type=tuple(machine_types),
+        state=tuple(states),
+    )
+
 
 # How often the server reconciles on its own, in case nothing else does.
 RECONCILE_INTERVAL_SECONDS = 5.0
@@ -797,23 +837,11 @@ def campaign_status(
     campaign_id: Annotated[
         str, Field(description="A campaign id from list_campaigns.")
     ],
-    release: ReleaseFilter = "",
-    machine_type: MachineTypeFilter = "",
-    feature: Annotated[
-        str, Field(default="", description="Only this feature file path.")
-    ] = "",
-    scenario: Annotated[
-        str, Field(default="", description="Only this exact scenario name.")
-    ] = "",
-    states: Annotated[
-        list[str],
-        Field(
-            description=(
-                "Only units in these states: unattempted, in_flight, passed, "
-                "failed, skipped, error."
-            ),
-        ),
-    ] = [],
+    releases: UnitReleases = [],
+    machine_types: UnitMachineTypes = [],
+    features: UnitFeatures = [],
+    scenarios: UnitScenarios = [],
+    states: UnitStates = [],
     group_by: Annotated[
         GroupBy,
         Field(
@@ -837,12 +865,8 @@ def campaign_status(
 ) -> CampaignStatusResponse:
     return campaign_service().campaign_status(
         campaign_id=campaign_id,
-        filters=Filters(
-            feature=(feature,) if feature else (),
-            scenario=(scenario,) if scenario else (),
-            release=(release,) if release else (),
-            machine_type=(machine_type,) if machine_type else (),
-            state=tuple(states),
+        filters=_unit_filters(
+            features, scenarios, releases, machine_types, states
         ),
         group_by=group_by.value,
         problems_limit=problems_limit,
@@ -861,23 +885,11 @@ def campaign_status(
 )
 def unit_history(
     campaign_id: CampaignIdArg,
-    release: ReleaseFilter = "",
-    machine_type: MachineTypeFilter = "",
-    feature: Annotated[
-        str, Field(default="", description="Only this feature file path.")
-    ] = "",
-    scenario: Annotated[
-        str, Field(default="", description="Only this exact scenario name.")
-    ] = "",
-    states: Annotated[
-        list[str],
-        Field(
-            description=(
-                "Only units in these states: unattempted, in_flight, passed, "
-                "failed, skipped, error."
-            ),
-        ),
-    ] = [],
+    releases: UnitReleases = [],
+    machine_types: UnitMachineTypes = [],
+    features: UnitFeatures = [],
+    scenarios: UnitScenarios = [],
+    states: UnitStates = [],
     limit: Annotated[
         int,
         Field(
@@ -888,12 +900,8 @@ def unit_history(
 ) -> UnitHistoryResponse:
     return campaign_service().unit_history(
         campaign_id=campaign_id,
-        filters=Filters(
-            feature=(feature,) if feature else (),
-            scenario=(scenario,) if scenario else (),
-            release=(release,) if release else (),
-            machine_type=(machine_type,) if machine_type else (),
-            state=tuple(states),
+        filters=_unit_filters(
+            features, scenarios, releases, machine_types, states
         ),
         limit=limit,
     )
@@ -1017,14 +1025,10 @@ def await_campaign_events(
 )
 def retry_units(
     campaign_id: CampaignIdArg,
-    release: ReleaseFilter = "",
-    machine_type: MachineTypeFilter = "",
-    feature: Annotated[
-        str, Field(default="", description="Only this feature file path.")
-    ] = "",
-    scenario: Annotated[
-        str, Field(default="", description="Only this exact scenario name.")
-    ] = "",
+    releases: UnitReleases = [],
+    machine_types: UnitMachineTypes = [],
+    features: UnitFeatures = [],
+    scenarios: UnitScenarios = [],
     states: Annotated[
         list[str],
         Field(
@@ -1046,12 +1050,8 @@ def retry_units(
 ) -> RetryUnitsResponse:
     return campaign_service().retry_units(
         campaign_id=campaign_id,
-        filters=Filters(
-            feature=(feature,) if feature else (),
-            scenario=(scenario,) if scenario else (),
-            release=(release,) if release else (),
-            machine_type=(machine_type,) if machine_type else (),
-            state=tuple(states),
+        filters=_unit_filters(
+            features, scenarios, releases, machine_types, states
         ),
         reason=reason,
     )
