@@ -37,7 +37,6 @@ BEHAVE_OPTIONS = (
     "debs_path",
     "userdata_file",
     "check_version",
-    "sbuild_chroot",
     "wsl_pubkey_path",
     "wsl_privkey_path",
     "wsl_ip_address",
