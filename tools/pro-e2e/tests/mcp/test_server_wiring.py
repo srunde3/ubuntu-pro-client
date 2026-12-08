@@ -12,7 +12,7 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 import httpx
 import pytest
@@ -90,21 +90,13 @@ def _wait_until_healthy(base_url: str, process: subprocess.Popen) -> None:
     raise AssertionError("the server did not answer /healthz in time")
 
 
-@pytest.fixture
-def served_url(tmp_path):
-    """The MCP URL of a real ``pro-e2e mcp`` on a port of its own, stopped
-    by its own PID afterwards."""
-    port = _free_port()
-    env = {
-        **os.environ,
-        "UBUNTU_PRO_CLIENT_REPO": str(make_repo_with_feature(tmp_path)),
-        "PRO_E2E_STATE_DIR": str(tmp_path / "state"),
-        "PRO_E2E_MCP_HOST": "127.0.0.1",
-        "PRO_E2E_MCP_PORT": str(port),
-    }
+@contextmanager
+def _running_server(tmp_path, repo_root, port):
+    """A real ``pro-e2e mcp`` serving ``repo_root`` on ``port``, stopped by
+    its own PID afterwards. Yields its base URL."""
     process = subprocess.Popen(
         [sys.executable, "-m", "pro_e2e.cli", "mcp"],
-        env=env,
+        env=_server_env(tmp_path, repo_root, port),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -112,7 +104,7 @@ def served_url(tmp_path):
     base_url = "http://127.0.0.1:{}".format(port)
     try:
         _wait_until_healthy(base_url, process)
-        yield base_url + "/mcp"
+        yield base_url
     finally:
         process.terminate()
         try:
@@ -120,6 +112,57 @@ def served_url(tmp_path):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+
+
+def _server_env(tmp_path, repo_root, port):
+    return {
+        **os.environ,
+        "UBUNTU_PRO_CLIENT_REPO": str(repo_root),
+        "PRO_E2E_STATE_DIR": str(tmp_path / "state"),
+        "PRO_E2E_MCP_HOST": "127.0.0.1",
+        "PRO_E2E_MCP_PORT": str(port),
+    }
+
+
+@pytest.fixture
+def served_url(tmp_path):
+    """The MCP URL of a real ``pro-e2e mcp`` on a port of its own."""
+    repo_root = make_repo_with_feature(tmp_path)
+    with _running_server(tmp_path, repo_root, _free_port()) as base_url:
+        yield base_url + "/mcp"
+
+
+def test_healthz_names_the_checkout_served(tmp_path):
+    repo_root = make_repo_with_feature(tmp_path)
+
+    with _running_server(tmp_path, repo_root, _free_port()) as base_url:
+        health = httpx.get(base_url + "/healthz").json()
+
+    assert health == {"status": "ok", "checkout": str(repo_root.resolve())}
+
+
+def test_a_second_server_on_a_taken_port_exits_and_says_why(tmp_path):
+    repo_root = make_repo_with_feature(tmp_path)
+    port = _free_port()
+
+    with _running_server(tmp_path, repo_root, port) as base_url:
+        second = subprocess.run(
+            [sys.executable, "-m", "pro_e2e.cli", "mcp"],
+            env=_server_env(tmp_path, repo_root, port),
+            capture_output=True,
+            text=True,
+            timeout=STARTUP_SECONDS,
+        )
+        first_still_serves = httpx.get(base_url + "/healthz").status_code
+
+    assert (second.returncode, second.stderr.strip()) == (
+        1,
+        "pro-e2e mcp: cannot listen on 127.0.0.1:{port}: Address already in "
+        "use. If another server is there, http://127.0.0.1:{port}/healthz "
+        "names the checkout it serves; PRO_E2E_MCP_PORT picks another "
+        "port.".format(port=port),
+    )
+    assert first_still_serves == 200
 
 
 @asynccontextmanager

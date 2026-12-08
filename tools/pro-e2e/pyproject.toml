@@ -192,6 +192,7 @@ forbidden_modules = ["mcp", "starlette", "uvicorn"]
 ignore_imports = [
   "pro_e2e.mcp.server -> mcp",
   "pro_e2e.mcp.server -> starlette",
+  "pro_e2e.mcp.server -> uvicorn",
 ]
 
 # A signal, not a gate: no fail_under. `--cov` prints branch coverage and

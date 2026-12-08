@@ -1,6 +1,7 @@
 import functools
 import logging
 import os
+import socket
 import sys
 import threading
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any, Callable
 
 import anyio.to_thread
+import uvicorn
 from mcp.server import FastMCP
 from mcp.server.fastmcp.server import Settings as FastMCPSettings
 from mcp.types import TextContent
@@ -81,6 +83,7 @@ from pro_e2e.jobs.messages import (
 from pro_e2e.jobs.service import JobService, JobServiceError, UnknownJobError
 from pro_e2e.jobs.views import capped_row
 from pro_e2e.mcp.settings import (
+    PORT_ENV_VAR,
     ConfigError,
     ignored_behave_settings,
     load_settings,
@@ -109,7 +112,7 @@ MCP_FIND_LIMIT = 20
 JOB_PROCESS = "pro_e2e.job_process"
 
 try:
-    _settings = load_settings(os.environ)
+    _settings = load_settings(os.environ, Path.cwd())
 except ConfigError as exc:
     print(f"pro-e2e mcp: invalid configuration: {exc}", file=sys.stderr)
     raise SystemExit(1) from None
@@ -421,7 +424,9 @@ def campaign_jobs() -> ServiceJobRunner:
 
 @mcp.custom_route("/healthz", methods=["GET"])
 async def healthcheck(request):
-    return JSONResponse({"status": "ok"})
+    return JSONResponse(
+        {"status": "ok", "checkout": str(_workspace.resolve_repo_root(None))}
+    )
 
 
 @tool(
@@ -1101,7 +1106,34 @@ def _reconcile_forever() -> None:
         _reconcile_quietly()
 
 
+def _listen(host: str, port: int) -> socket.socket:
+    """A socket bound to the server's address, or exit with a message that
+    says what to do: uvicorn's own error is lost among its startup logs."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    # As uvicorn binds: a restart need not wait out TIME_WAIT.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((host, port))
+    except OSError as error:
+        sock.close()
+        print(
+            "pro-e2e mcp: cannot listen on {host}:{port}: {reason}. If "
+            "another server is there, http://{host}:{port}/healthz names "
+            "the checkout it serves; {port_var} picks another port.".format(
+                host=host,
+                port=port,
+                reason=error.strerror,
+                port_var=PORT_ENV_VAR,
+            ),
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from None
+    return sock
+
+
 def main() -> None:
+    sock = _listen(_settings.host, _settings.port)
     print(
         "pro-e2e mcp: serving {} at http://{}:{}/mcp".format(
             _settings.repo_root, _settings.host, _settings.port
@@ -1119,4 +1151,11 @@ def main() -> None:
     threading.Thread(
         target=_reconcile_forever, name="reconcile", daemon=True
     ).start()
-    mcp.run(transport="streamable-http")
+    # Served on the socket bound above, so no other process can take the
+    # port in between.
+    uvicorn.Server(
+        uvicorn.Config(
+            mcp.streamable_http_app(),
+            log_level=mcp.settings.log_level.lower(),
+        )
+    ).run(sockets=[sock])

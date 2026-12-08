@@ -137,15 +137,17 @@ format and how job results map onto attempts.
 
 ## Running the server
 
-The server serves MCP over streamable HTTP, for one checkout. Start it from
-`tools/pro-e2e`, naming the checkout:
+The server serves MCP over streamable HTTP, for one checkout. Start it
+inside the checkout, for example from `tools/pro-e2e`:
 
 ```bash
-uv run pro-e2e mcp --repo-root ../..
+uv run pro-e2e mcp
 ```
 
-`--repo-root` defaults to `UBUNTU_PRO_CLIENT_REPO`. Without either, or with a
-directory that is not a checkout, the server exits with an error. Every tool
+It serves `--repo-root` if given, else `UBUNTU_PRO_CLIENT_REPO`, else the
+checkout holding the directory it starts in: the nearest directory, from there
+upwards, holding `features/` and `tox.ini`. Outside any checkout, or given a
+directory that is not one, the server exits with an error. Every tool
 lists features from that checkout, runs jobs in its working tree as it is, and
 keeps its state there, so an agent tests its edits by saving them and running a
 job. No tool takes a checkout: an MCP client may see the checkout at another
@@ -158,7 +160,8 @@ What the jobs need, such as a contract token, goes in the checkout's
 
 It listens on `http://127.0.0.1:21000/mcp`; `PRO_E2E_MCP_HOST` and
 `PRO_E2E_MCP_PORT` change the address, and `/healthz` answers
-`{"status": "ok"}`. Each tool call runs on a worker thread of its own, so a
+`{"status": "ok", "checkout": "<the checkout served>"}`. A server whose port
+another process holds exits at once and says so. Each tool call runs on a worker thread of its own, so a
 call that waits holds up only its own caller.
 
 Then point an MCP client at it. For Claude Code:
@@ -187,7 +190,7 @@ Each state directory has one config, `config.json`, set only with
 job runs the same whoever starts it.
 
 ```bash
-export UBUNTU_PRO_CLIENT_REPO=../..   # or pass --repo-root on each command
+# Run inside a checkout, or pass --repo-root, or set UBUNTU_PRO_CLIENT_REPO.
 uv run pro-e2e config                                   # show it
 uv run pro-e2e config set max_jobs.lxd 3
 echo "$TOKEN" | uv run pro-e2e config set behave.contract_token -
@@ -239,7 +242,7 @@ The server reads these at startup:
   varies per host. A call asking for longer is rejected rather than quietly
   shortened.
 - `UBUNTU_PRO_CLIENT_REPO`: the checkout the server serves, when
-  `--repo-root` is not given. Required: it has no default.
+  `--repo-root` is not given. Defaults to the checkout the server starts in.
 - `PRO_E2E_STATE_DIR`: where everything is written -- the config, job
   artifacts under `jobs/`, campaign records under `campaigns/`. Defaults to
   `.pro-e2e` in the served checkout. The `pro-e2e` command reads it too.

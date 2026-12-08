@@ -461,22 +461,32 @@ class FileConfigStore:
         )
 
 
-def validated_repo_root(candidate: Path) -> Path:
-    """``candidate``, resolved, if it is an ubuntu-pro-client checkout.
+def _is_checkout(path: Path) -> bool:
+    # behave reads its settings from tox.ini's [behave] section.
+    return (path / "features").is_dir() and (path / "tox.ini").is_file()
 
-    Raises ValueError otherwise. behave reads its settings from tox.ini's
-    [behave] section, so a checkout needs both features/ and tox.ini.
+
+def validated_repo_root(candidate: Path) -> Path:
+    """``candidate``, resolved, if it is an ubuntu-pro-client checkout: a
+    directory holding features/ and tox.ini. Raises ValueError otherwise.
     """
     resolved = candidate.resolve()
-    if (
-        not (resolved / "features").exists()
-        or not (resolved / "tox.ini").exists()
-    ):
+    if not _is_checkout(resolved):
         raise ValueError(
             "{} is not an ubuntu-pro-client checkout: it needs features/ "
             "and tox.ini".format(candidate)
         )
     return resolved
+
+
+def find_checkout(start: Path) -> Path | None:
+    """The checkout holding ``start``: it or its nearest parent that is
+    one, as git finds a repository. None outside any checkout."""
+    resolved = start.resolve()
+    for candidate in [resolved, *resolved.parents]:
+        if _is_checkout(candidate):
+            return candidate
+    return None
 
 
 class LocalWorkspace:

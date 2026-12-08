@@ -34,7 +34,9 @@ def test_invalid_config_exits_nonzero_with_clean_message():
     assert "Traceback" not in result.stderr
 
 
-def test_a_server_with_no_checkout_exits_with_a_clean_message():
+def test_a_server_started_outside_any_checkout_exits_with_a_clean_message(
+    tmp_path,
+):
     env = {
         name: value
         for name, value in os.environ.items()
@@ -43,15 +45,16 @@ def test_a_server_with_no_checkout_exits_with_a_clean_message():
     result = subprocess.run(
         [sys.executable, "-c", "from pro_e2e.mcp import server"],
         env=env,
+        cwd=tmp_path,
         capture_output=True,
         text=True,
     )
 
     assert result.returncode == 1
     assert result.stderr.strip() == (
-        "pro-e2e mcp: invalid configuration: no checkout to serve: pass "
-        "--repo-root or set UBUNTU_PRO_CLIENT_REPO to an ubuntu-pro-client "
-        "checkout on this machine"
+        "pro-e2e mcp: invalid configuration: no checkout to serve: "
+        f"{tmp_path} is not in an ubuntu-pro-client checkout. Start the "
+        "server in one, pass --repo-root or set UBUNTU_PRO_CLIENT_REPO"
     )
 
 

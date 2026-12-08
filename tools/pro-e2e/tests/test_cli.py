@@ -366,8 +366,12 @@ class TestAddressing:
 
         assert result["campaign_id"] == campaign_file.name
 
-    def test_missing_repo_root_is_a_clear_error(self, monkeypatch, capsys):
+    def test_missing_repo_root_is_a_clear_error(
+        self, monkeypatch, capsys, tmp_path_factory
+    ):
         monkeypatch.delenv("UBUNTU_PRO_CLIENT_REPO", raising=False)
+        # In no checkout, so none is found either.
+        monkeypatch.chdir(tmp_path_factory.mktemp("outside"))
 
         code = main(["campaign", "status", "--campaign-id", "1234567"])
 
@@ -1002,15 +1006,33 @@ class TestCampaignCommands:
         assert "nothing was re-queued" in error
 
     def test_a_campaign_named_by_directory_cannot_run(
-        self, capsys, campaign_file, run, monkeypatch
+        self, capsys, campaign_file, run, monkeypatch, tmp_path_factory
     ):
         run(["campaign", "create"])
         monkeypatch.delenv("UBUNTU_PRO_CLIENT_REPO", raising=False)
+        monkeypatch.chdir(tmp_path_factory.mktemp("outside"))
 
         code = main(["campaign", "run", "--campaign", str(campaign_file)])
 
         assert code == 2
         assert "job service" in capsys.readouterr().err
+
+
+def test_a_command_defaults_to_the_checkout_it_runs_in(
+    monkeypatch, tmp_path, capsys
+):
+    checkout = tmp_path / "checkout"
+    (checkout / "features").mkdir(parents=True)
+    (checkout / "tox.ini").write_text("[tox]\n")
+    inside = checkout / "tools" / "pro-e2e"
+    inside.mkdir(parents=True)
+    monkeypatch.delenv("UBUNTU_PRO_CLIENT_REPO", raising=False)
+    monkeypatch.chdir(inside)
+
+    assert main(["config"]) == 0
+
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["checkout"]["root"] == str(checkout.resolve())
 
 
 def test_mcp_serves_the_tools_and_reconciles_nothing(monkeypatch, tmp_path):

@@ -59,7 +59,9 @@ as an MCP tool call does.
 
 Every command takes `--repo-root DIR`, the `ubuntu-pro-client` checkout
 whose feature files and state it uses. It defaults to
-`$UBUNTU_PRO_CLIENT_REPO`. The state directory is
+`$UBUNTU_PRO_CLIENT_REPO`, else to the checkout holding the current
+directory: the nearest directory, from it upwards, holding `features/` and
+`tox.ini`. The state directory is
 `<repo-root>/.pro-e2e/`, or `$PRO_E2E_STATE_DIR` when it is set. That
 is the `pro-e2e` MCP server's own state directory when `--repo-root` is the
 checkout the server serves, or when both share `PRO_E2E_STATE_DIR`.
@@ -187,7 +189,8 @@ Required arguments:
   * `--campaign DIR`: A campaign directory anywhere; its id is the
     directory's name.
 * `--repo-root DIR`: An `ubuntu-pro-client` checkout holding `features/`,
-  whose state holds the campaign. Defaults to `$UBUNTU_PRO_CLIENT_REPO`.
+  whose state holds the campaign. Defaults to `$UBUNTU_PRO_CLIENT_REPO`,
+  else the checkout holding the current directory.
 
 Optional arguments:
 
@@ -254,7 +257,8 @@ Required arguments:
 Optional arguments:
 
 * `--repo-root DIR`: The checkout whose state holds the campaign, for
-  `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`.
+  `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`,
+  else the checkout holding the current directory.
 * `--problems N`: List at most `N` problem rows. Defaults to `2000`.
 * `--group-by scenario|unit`: List problems one scenario per row with its
   units by state, or one unit per row. Defaults to `scenario`.
@@ -289,7 +293,8 @@ Required arguments:
 Optional arguments:
 
 * `--repo-root DIR`: The checkout whose state holds the campaign, for
-  `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`.
+  `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`,
+  else the checkout holding the current directory.
 * `--limit N`: Most units to list. Defaults to `200`; the maximum is `2000`.
 * `--format json|csv`: Defaults to `json`. CSV is one row per unit with the
   columns `feature, scenario, release, machine_type, state, job_id,
@@ -320,7 +325,8 @@ Required arguments:
 Optional arguments:
 
 * `--repo-root DIR`: The checkout whose state holds the campaign, for
-  `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`.
+  `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`,
+  else the checkout holding the current directory.
 * `--limit N`: Most units to list. Defaults to `200`; the maximum is `2000`.
 * `--format json|csv`: Defaults to `json`. CSV is one row per attempt with
   the columns `feature, scenario, release, machine_type, state, attempt,
@@ -354,7 +360,8 @@ Required arguments:
 Optional arguments:
 
 * `--repo-root DIR`: The checkout whose state holds the campaign, for
-  `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`.
+  `--campaign-id`. Defaults to `$UBUNTU_PRO_CLIENT_REPO`,
+  else the checkout holding the current directory.
 * `--since-seq N`: Return events numbered above `N`. Defaults to `0`, all
   events. Pass a response's `next_seq` to continue.
 * `--kinds KIND`: An event kind (`unit.failed`), a family (`unit.*`), or a
@@ -394,7 +401,8 @@ Required arguments:
   * `--campaign DIR`: A campaign directory anywhere; its id is the
     directory's name.
 * `--repo-root DIR`: The checkout whose state holds the campaign and its job
-  files. Defaults to `$UBUNTU_PRO_CLIENT_REPO`.
+  files. Defaults to `$UBUNTU_PRO_CLIENT_REPO`,
+  else the checkout holding the current directory.
 
 Optional arguments:
 
@@ -469,10 +477,11 @@ uv run pro-e2e mcp --repo-root DIR
 Serves the MCP tools for one checkout over streamable HTTP at
 `http://PRO_E2E_MCP_HOST:PRO_E2E_MCP_PORT/mcp` (default
 `http://127.0.0.1:21000/mcp`) until stopped, reconciling every 5 seconds and
-after every tool call. `--repo-root` defaults to `$UBUNTU_PRO_CLIENT_REPO`;
-without either, or with a directory that is not a checkout, it exits with an
-error. No tool takes a checkout of its own. It prints no JSON and does not
-reconcile when it exits. The server's environment variables are listed in the
+after every tool call. `--repo-root` defaults as for every command; outside
+any checkout, or with a directory that is not one, it exits with an error, as
+it does when another process holds its port. `/healthz` names the checkout
+it serves. No tool takes a checkout of its own. It prints no JSON and does
+not reconcile when it exits. The server's environment variables are listed in the
 [tool's README](../../tools/pro-e2e/README.md#environment-variables).
 
 ## Files

@@ -58,7 +58,7 @@ Register MCP tools with the local `@tool` decorator in `mcp/server.py`, never wi
 
 ## State on disk
 
-A server serves one checkout, named when it starts with `--repo-root` or `UBUNTU_PRO_CLIENT_REPO` (DEC-01). Everything it writes lives under that checkout's `.pro-e2e/`, or under `$PRO_E2E_STATE_DIR` when it is set. A CLI command's `--repo-root` names the checkout it works on, and with it the state directory:
+A server serves one checkout, fixed when it starts: `--repo-root`, else `UBUNTU_PRO_CLIENT_REPO`, else the checkout holding its working directory (DEC-01). Everything it writes lives under that checkout's `.pro-e2e/`, or under `$PRO_E2E_STATE_DIR` when it is set. A CLI command finds its checkout the same way, and with it the state directory:
 
 | Path | Holds | Written by |
 | --- | --- | --- |

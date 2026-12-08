@@ -600,17 +600,3 @@ async def test_mcp_runs_several_jobs_and_waits_until_any_ends(
         [(row["job_id"], row["state"]) for row in waited["jobs"]],
         waited["timed_out"],
     ) == ([("job-1", "finished"), ("job-2", "running")], False)
-
-
-def test_main_serves_streamable_http(monkeypatch):
-    captured = {}
-
-    def fake_run(transport, mount_path=None):
-        captured["transport"] = transport
-        captured["mount_path"] = mount_path
-
-    monkeypatch.setattr(server_module.mcp, "run", fake_run)
-
-    server_module.main()
-
-    assert captured["transport"] == "streamable-http"

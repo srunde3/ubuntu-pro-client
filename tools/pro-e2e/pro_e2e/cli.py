@@ -58,6 +58,7 @@ from pro_e2e.jobs.adapters import (
     JobProcessLauncher,
     LocalJobResultStoreFactory,
     LocalWorkspace,
+    find_checkout,
 )
 from pro_e2e.jobs.domain import layout
 from pro_e2e.jobs.domain.config import secret_options
@@ -126,15 +127,20 @@ def _jobs(args: argparse.Namespace) -> JobService:
 
 
 def _repo_root(args: argparse.Namespace) -> Path:
-    """``--repo-root``, else ``$UBUNTU_PRO_CLIENT_REPO``."""
+    """``--repo-root``, else ``$UBUNTU_PRO_CLIENT_REPO``, else the checkout
+    holding the current directory."""
     given = getattr(args, "repo_root", None) or os.environ.get(
         layout.REPO_ENV_VAR
     )
-    if not given:
+    if given:
+        return Path(given).expanduser().resolve()
+    found = find_checkout(Path.cwd())
+    if found is None:
         raise ValueError(
-            "pass --repo-root or set {}".format(layout.REPO_ENV_VAR)
+            "not in an ubuntu-pro-client checkout: run this in one, pass "
+            "--repo-root or set {}".format(layout.REPO_ENV_VAR)
         )
-    return Path(given).expanduser().resolve()
+    return found
 
 
 def _state_dir(args: argparse.Namespace) -> Path:
@@ -397,7 +403,7 @@ def _reconcile(args: argparse.Namespace) -> None:
     try:
         state = _state_dir(args)
     except ValueError:
-        # No checkout named: there is no state directory to reconcile.
+        # No checkout found: there is no state directory to reconcile.
         return
     try:
         CampaignService(
@@ -574,7 +580,8 @@ def _add_repo_root(
         default=argparse.SUPPRESS if nested else None,
         help=(
             "ubuntu-pro-client checkout holding features/ and the server's "
-            "state (default: ${})".format(layout.REPO_ENV_VAR)
+            "state (default: ${}, else the checkout holding the current "
+            "directory)".format(layout.REPO_ENV_VAR)
         ),
     )
 

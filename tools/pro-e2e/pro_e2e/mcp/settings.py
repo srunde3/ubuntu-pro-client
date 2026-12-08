@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pro_e2e.behave.environment import BEHAVE_ENV_PREFIX
-from pro_e2e.jobs.adapters import validated_repo_root
+from pro_e2e.jobs.adapters import find_checkout, validated_repo_root
 from pro_e2e.jobs.domain.layout import REPO_ENV_VAR
 
 HOST_ENV_VAR = "PRO_E2E_MCP_HOST"
@@ -46,16 +46,18 @@ class Settings:
     repo_root: Path
 
 
-def load_settings(environ: Mapping[str, str]) -> Settings:
-    """Parse and validate settings from ``environ``.
+def load_settings(environ: Mapping[str, str], cwd: Path) -> Settings:
+    """Parse and validate settings from ``environ``, and from ``cwd`` for
+    the checkout when the environment names none.
 
-    Raises ConfigError if any value is present but unusable.
+    Raises ConfigError if any value is unusable, or if there is no checkout
+    to serve.
     """
     return Settings(
         poll_timeout=_parse_poll_timeout(environ),
         host=environ.get(HOST_ENV_VAR, "").strip() or _DEFAULT_HOST,
         port=_parse_port(environ),
-        repo_root=_parse_repo_root(environ),
+        repo_root=_parse_repo_root(environ, cwd),
     )
 
 
@@ -112,15 +114,19 @@ def _parse_port(environ: Mapping[str, str]) -> int:
     return value
 
 
-def _parse_repo_root(environ: Mapping[str, str]) -> Path:
+def _parse_repo_root(environ: Mapping[str, str], cwd: Path) -> Path:
     raw = environ.get(REPO_ENV_VAR, "").strip()
-    if not raw:
-        raise ConfigError(
-            f"no checkout to serve: pass --repo-root or set {REPO_ENV_VAR} "
-            "to an ubuntu-pro-client checkout on this machine"
-        )
+    if raw:
+        try:
+            return validated_repo_root(Path(raw).expanduser())
+        except ValueError as error:
+            raise ConfigError(f"{REPO_ENV_VAR}: {error}") from None
 
-    try:
-        return validated_repo_root(Path(raw).expanduser())
-    except ValueError as error:
-        raise ConfigError(f"{REPO_ENV_VAR}: {error}") from None
+    found = find_checkout(cwd)
+    if found is None:
+        raise ConfigError(
+            f"no checkout to serve: {cwd} is not in an ubuntu-pro-client "
+            f"checkout. Start the server in one, pass --repo-root or set "
+            f"{REPO_ENV_VAR}"
+        )
+    return found
