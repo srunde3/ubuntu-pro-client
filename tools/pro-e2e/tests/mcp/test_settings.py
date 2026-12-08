@@ -13,7 +13,7 @@ def test_load_settings_defaults():
     assert settings == Settings(
         poll_timeout=60,
         host="127.0.0.1",
-        port=8000,
+        port=21000,
     )
 
 

@@ -147,7 +147,7 @@ uv run pro-e2e mcp
 What the jobs need, such as a contract token, goes in the checkout's
 [configuration](#configuration), not the server's environment.
 
-It listens on `http://127.0.0.1:8000/mcp`; `PRO_E2E_MCP_HOST` and
+It listens on `http://127.0.0.1:21000/mcp`; `PRO_E2E_MCP_HOST` and
 `PRO_E2E_MCP_PORT` change the address, and `/healthz` answers
 `{"status": "ok"}`. Each tool call runs on a worker thread of its own, so a
 call that waits holds up only its own caller. It finds the checkout it runs from on its own. Set `UBUNTU_PRO_CLIENT_REPO` to serve a different
@@ -156,7 +156,7 @@ checkout.
 Then point an MCP client at it. For Claude Code:
 
 ```bash
-claude mcp add --transport http pro-e2e http://127.0.0.1:8000/mcp
+claude mcp add --transport http pro-e2e http://127.0.0.1:21000/mcp
 ```
 
 Other clients take the same URL, for example:
@@ -166,7 +166,7 @@ Other clients take the same URL, for example:
   "mcpServers": {
     "pro-e2e": {
       "type": "http",
-      "url": "http://127.0.0.1:8000/mcp"
+      "url": "http://127.0.0.1:21000/mcp"
     }
   }
 }
@@ -223,7 +223,7 @@ starts until busy falls below it.
 The server reads these at startup:
 
 - `PRO_E2E_MCP_HOST`: host to bind. Defaults to `127.0.0.1`.
-- `PRO_E2E_MCP_PORT`: port to bind. Defaults to `8000`.
+- `PRO_E2E_MCP_PORT`: port to bind. Defaults to `21000`.
 - `PRO_E2E_MCP_POLL_TIMEOUT`: longest wait `wait_for_jobs` and
   `await_campaign_events` may be asked for, in seconds, and how long
   `wait_for_jobs` waits by default. Defaults to `60`, and must be between 1

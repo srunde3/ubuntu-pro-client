@@ -468,7 +468,7 @@ uv run pro-e2e mcp
 
 Serves the MCP tools over streamable HTTP at
 `http://PRO_E2E_MCP_HOST:PRO_E2E_MCP_PORT/mcp` (default
-`http://127.0.0.1:8000/mcp`) until stopped, reconciling every 5 seconds and
+`http://127.0.0.1:21000/mcp`) until stopped, reconciling every 5 seconds and
 after every tool call. It prints no JSON and does not reconcile when it
 exits. The server's environment variables are listed in the
 [tool's README](../../tools/pro-e2e/README.md#environment-variables).
