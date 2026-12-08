@@ -6,8 +6,11 @@ values raise ``ConfigError`` loudly rather than degrading at request time.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 from pro_e2e.behave.environment import BEHAVE_ENV_PREFIX
+from pro_e2e.jobs.adapters import validated_repo_root
+from pro_e2e.jobs.domain.layout import REPO_ENV_VAR
 
 HOST_ENV_VAR = "PRO_E2E_MCP_HOST"
 PORT_ENV_VAR = "PRO_E2E_MCP_PORT"
@@ -38,6 +41,9 @@ class Settings:
     poll_timeout: int
     host: str
     port: int
+    # The one checkout the server serves: every tool lists, runs and keeps
+    # its state in it.
+    repo_root: Path
 
 
 def load_settings(environ: Mapping[str, str]) -> Settings:
@@ -49,6 +55,7 @@ def load_settings(environ: Mapping[str, str]) -> Settings:
         poll_timeout=_parse_poll_timeout(environ),
         host=environ.get(HOST_ENV_VAR, "").strip() or _DEFAULT_HOST,
         port=_parse_port(environ),
+        repo_root=_parse_repo_root(environ),
     )
 
 
@@ -103,3 +110,17 @@ def _parse_port(environ: Mapping[str, str]) -> int:
         )
 
     return value
+
+
+def _parse_repo_root(environ: Mapping[str, str]) -> Path:
+    raw = environ.get(REPO_ENV_VAR, "").strip()
+    if not raw:
+        raise ConfigError(
+            f"no checkout to serve: pass --repo-root or set {REPO_ENV_VAR} "
+            "to an ubuntu-pro-client checkout on this machine"
+        )
+
+    try:
+        return validated_repo_root(Path(raw).expanduser())
+    except ValueError as error:
+        raise ConfigError(f"{REPO_ENV_VAR}: {error}") from None

@@ -49,7 +49,7 @@ other.
   - `truncated` says the `lines` budget cut something.
 - `kill_job` -- kills a queued or running job, whichever process started it. The job ends `interrupted` with `interruption` `killed`, never as a failure; `killed` is false when there was nothing to stop.
   - It returns once the kill is sent. A running job's behave is interrupted and runs its cleanup, which deletes the machines it made, so the job stays `running` until that ends, for up to 5 minutes; see [How a job runs](#how-a-job-runs).
-- `show_config` -- the checkout's config, read-only: each pool's `max_jobs` and `busy` lanes, and the behave options set, each secret shown only as `<set>`. Only the user changes it, with `pro-e2e config`; see [Configuration](#configuration).
+- `show_config` -- the checkout served (`checkout`: its root, commit, branch and whether it is `dirty`) and its `state_dir`, and the checkout's config, read-only: each pool's `max_jobs` and `busy` lanes, and the behave options set, each secret shown only as `<set>`. Only the user changes it, with `pro-e2e config`; see [Configuration](#configuration).
 
 A filter value nothing has is rejected rather than answered with an empty
 list, and the error names the tool that lists the valid values:
@@ -137,12 +137,21 @@ format and how job results map onto attempts.
 
 ## Running the server
 
-The server serves MCP over streamable HTTP. Start it from
-`tools/pro-e2e`:
+The server serves MCP over streamable HTTP, for one checkout. Start it from
+`tools/pro-e2e`, naming the checkout:
 
 ```bash
-uv run pro-e2e mcp
+uv run pro-e2e mcp --repo-root ../..
 ```
+
+`--repo-root` defaults to `UBUNTU_PRO_CLIENT_REPO`. Without either, or with a
+directory that is not a checkout, the server exits with an error. Every tool
+lists features from that checkout, runs jobs in its working tree as it is, and
+keeps its state there, so an agent tests its edits by saving them and running a
+job. No tool takes a checkout: an MCP client may see the checkout at another
+path, as an agent in a container that mounts it does. `show_config` names the
+checkout served, with its commit, branch and whether it has uncommitted
+changes. To serve a second checkout, start a second server on another port.
 
 What the jobs need, such as a contract token, goes in the checkout's
 [configuration](#configuration), not the server's environment.
@@ -150,8 +159,7 @@ What the jobs need, such as a contract token, goes in the checkout's
 It listens on `http://127.0.0.1:21000/mcp`; `PRO_E2E_MCP_HOST` and
 `PRO_E2E_MCP_PORT` change the address, and `/healthz` answers
 `{"status": "ok"}`. Each tool call runs on a worker thread of its own, so a
-call that waits holds up only its own caller. It finds the checkout it runs from on its own. Set `UBUNTU_PRO_CLIENT_REPO` to serve a different
-checkout.
+call that waits holds up only its own caller.
 
 Then point an MCP client at it. For Claude Code:
 
@@ -230,28 +238,19 @@ The server reads these at startup:
   and 120 -- the real ceiling is the MCP client's own request timeout, which
   varies per host. A call asking for longer is rejected rather than quietly
   shortened.
-- `UBUNTU_PRO_CLIENT_REPO`: the checkout the server serves, and the default
-  `repo_root`. Defaults to the checkout the server runs from.
+- `UBUNTU_PRO_CLIENT_REPO`: the checkout the server serves, when
+  `--repo-root` is not given. Required: it has no default.
 - `PRO_E2E_STATE_DIR`: where everything is written -- the config, job
   artifacts under `jobs/`, campaign records under `campaigns/`. Defaults to
-  `.pro-e2e` in the server's checkout (`UBUNTU_PRO_CLIENT_REPO`, or the
-  checkout it runs from). The `pro-e2e` command reads it too.
-
-The catalog tools (`list_features`, `describe_feature`, `list_dimensions`,
-`find_scenarios`), `run_jobs` and `create_campaign` accept a `repo_root`
-parameter:
-
-- `repo_root`: the checkout to read feature files from and run behave in. If a call omits it, the server falls back to `UBUNTU_PRO_CLIENT_REPO`, then to the checkout it runs from. It never moves where the server writes.
-
-Tools that look up a job or a campaign by id take no `repo_root`: every job
-and campaign lives in the server's state directory.
+  `.pro-e2e` in the served checkout. The `pro-e2e` command reads it too.
 
 No response names a path in the state directory. A job's contents are
 reached by its id: `list_jobs` with `full` gives what its request, launch
 record and result hold, `job_errors` digests its log, and `job_logs` reads
 any part of it. A job's or campaign's `repo` names the checkout it tested.
-The export bundle's `path` is the one exception: the user collects the
-bundle on the server's host and attaches it to a bug.
+The export bundle's `path` is the one exception, and it is relative to the
+`state_dir` that `show_config` gives, since a client may see the state
+directory at another path.
 
 ## Safety constraints
 
@@ -312,10 +311,10 @@ behave imports the checkout's `uaclient/` and `features/` from its working
 directory, and reads its settings from the `[behave]` section of the
 checkout's `tox.ini`, so a checkout needs `features/` and `tox.ini`.
 
-Everything the server writes lives under one directory in the server's own
-checkout, `.pro-e2e`, with a subdirectory per kind of artifact. A
-call that names another checkout with `repo_root` runs there, but its files
-still land here, so one server keeps one set of jobs and campaigns:
+Everything the server writes lives under one directory in the checkout it
+serves, `.pro-e2e`, with a subdirectory per kind of artifact. A `pro-e2e`
+command that names another checkout with `--repo-root` runs there and keeps
+its files in that checkout's `.pro-e2e`:
 
 ```
 .pro-e2e/

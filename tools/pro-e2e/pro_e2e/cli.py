@@ -97,7 +97,7 @@ def _service(
     ceiling = None
     if args is not None:
         try:
-            service = _job_service(_state_dir(args))
+            service = _job_service(args)
         except ValueError:
             service = None
         if service is not None:
@@ -122,7 +122,7 @@ def _job_runner(service: JobService) -> ServiceJobRunner:
 
 def _jobs(args: argparse.Namespace) -> JobService:
     """The job service over this checkout's state directory."""
-    return _job_service(_state_dir(args))
+    return _job_service(args)
 
 
 def _repo_root(args: argparse.Namespace) -> Path:
@@ -356,14 +356,14 @@ def _command_export(args: argparse.Namespace) -> BaseModel:
         output=Path(output).expanduser().resolve(),
         jobs=JobDirFiles(layout.jobs_dir(state)),
         writer=TarBundleWriter(),
-        secrets=secret_options(_job_service(state).read_config().behave),
+        secrets=secret_options(_job_service(args).read_config().behave),
     )
 
 
-def _job_service(state_dir: Path) -> JobService:
-    """The job service over this checkout's state directory, the same as
-    the server and every job process build."""
-    workspace = LocalWorkspace(state_dir)
+def _job_service(args: argparse.Namespace) -> JobService:
+    """The job service over this checkout and its state directory, the
+    same as the server and every job process build."""
+    workspace = LocalWorkspace(_state_dir(args), _repo_root(args))
     return JobService(
         workspace=workspace,
         config=FileConfigStore(workspace.resolve_state_dir),
@@ -382,7 +382,7 @@ def _job_service(state_dir: Path) -> JobService:
 
 
 def _command_config(args: argparse.Namespace) -> BaseModel:
-    service = _job_service(_state_dir(args))
+    service = _job_service(args)
     if args.action == "set":
         value = sys.stdin.read().strip() if args.value == "-" else args.value
         return service.set_config(args.key, value)
@@ -406,7 +406,7 @@ def _reconcile(args: argparse.Namespace) -> None:
             now=system_now,
             repo_state=repo_state,
             errors_command=ERRORS_COMMAND,
-            jobs=_job_runner(_job_service(state)),
+            jobs=_job_runner(_job_service(args)),
         ).reconcile()
     except (JobServiceError, CampaignError, OSError) as error:
         # The command's own answer stands; the next caller retries.
@@ -927,13 +927,15 @@ def build_parser() -> argparse.ArgumentParser:
     _add_campaign_commands(subparsers)
     _add_catalogue_commands(subparsers)
     _add_config_command(subparsers)
-    subparsers.add_parser(
+    server = subparsers.add_parser(
         "mcp",
         help=(
-            "serve the MCP tools over streamable HTTP, until stopped; "
-            "PRO_E2E_MCP_HOST and PRO_E2E_MCP_PORT set the address"
+            "serve the MCP tools for one checkout over streamable HTTP, "
+            "until stopped; PRO_E2E_MCP_HOST and PRO_E2E_MCP_PORT set the "
+            "address"
         ),
     )
+    _add_repo_root(server)
     return parser
 
 
@@ -941,6 +943,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "mcp":
+        if args.repo_root is not None:
+            # The server reads its settings from the environment when it
+            # loads, and its jobs inherit them.
+            os.environ[layout.REPO_ENV_VAR] = str(args.repo_root)
         # Imported here: the MCP framework loads only for the server.
         from pro_e2e.mcp import server
 

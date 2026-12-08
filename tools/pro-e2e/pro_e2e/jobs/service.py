@@ -1096,6 +1096,10 @@ class JobService:
 
     def show_config(self) -> ConfigResponse:
         return ConfigResponse(
+            checkout=self._workspace.repo_state(
+                self._workspace.resolve_repo_root(None)
+            ),
+            state_dir=str(self._workspace.resolve_state_dir()),
             pools=self.pool_usage(),
             behave=shown_options(self._read_config().behave),
         )

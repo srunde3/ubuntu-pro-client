@@ -223,13 +223,6 @@ class CampaignMaxJobs(BaseModel):
         }
 
 
-RepoRoot = Annotated[
-    str,
-    Field(
-        default="",
-        description="Checkout to use; defaults to UBUNTU_PRO_CLIENT_REPO.",
-    ),
-]
 JobId = Annotated[
     str,
     Field(description=("A job_id returned by run_jobs or list_jobs.")),
@@ -327,10 +320,9 @@ def _utc_timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def create_service() -> JobService:
+def create_service(workspace: LocalWorkspace) -> JobService:
     """The job service over the server's state directory, resolved per call:
     nothing about a job is held in this process."""
-    workspace = LocalWorkspace()
     return JobService(
         workspace=workspace,
         config=FileConfigStore(workspace.resolve_state_dir),
@@ -380,8 +372,8 @@ def _reconcile_quietly() -> None:
         logger.exception("reconcile failed; the next caller retries it")
 
 
-_service = create_service()
-_workspace = LocalWorkspace()
+_workspace = LocalWorkspace(repo_root=_settings.repo_root)
+_service = create_service(_workspace)
 _store: JsonlCampaignStore | None = None
 _store_guard = threading.Lock()
 
@@ -444,13 +436,11 @@ def list_features(
     release: ReleaseFilter = "",
     machine_type: MachineTypeFilter = "",
     tag: TagFilter = "",
-    repo_root: RepoRoot = "",
 ) -> ListFeaturesResponse:
     return _service.list_features(
         release=release or None,
         machine_type=machine_type or None,
         tag=tag or None,
-        repo_root=repo_root,
     )
 
 
@@ -467,10 +457,9 @@ def describe_feature(
     feature: Annotated[
         str, Field(description="A path returned by list_features.")
     ],
-    repo_root: RepoRoot = "",
     full: FullArg = False,
 ) -> DescribeFeatureResponse:
-    return _service.describe_feature(feature, repo_root, full=full)
+    return _service.describe_feature(feature, full=full)
 
 
 @tool(
@@ -480,8 +469,8 @@ def describe_feature(
         "machine_type filter."
     )
 )
-def list_dimensions(repo_root: RepoRoot = "") -> ListDimensionsResponse:
-    return _service.list_dimensions(repo_root)
+def list_dimensions() -> ListDimensionsResponse:
+    return _service.list_dimensions()
 
 
 @tool(
@@ -505,14 +494,12 @@ def find_scenarios(
             )
         ),
     ] = MCP_FIND_LIMIT,
-    repo_root: RepoRoot = "",
     full: FullArg = False,
 ) -> FindScenariosResponse:
     return _service.find_scenarios(
         release=release or None,
         machine_type=machine_type or None,
         tag=tag or None,
-        repo_root=repo_root,
         limit=limit,
         full=full,
     )
@@ -551,11 +538,10 @@ def run_jobs(
             )
         ),
     ],
-    repo_root: RepoRoot = "",
     install_from: InstallFromArg = InstallFrom.LOCAL,
 ) -> RunJobsResponse:
     return _service.run_jobs(
-        feature, scenario, combos, repo_root, install_from
+        feature, scenario, combos, install_from=install_from
     )
 
 
@@ -796,11 +782,10 @@ def create_campaign(
     ] = [],
     install_from: InstallFromArg = InstallFrom.LOCAL,
     max_jobs: CampaignMaxJobs = CampaignMaxJobs(),
-    repo_root: RepoRoot = "",
 ) -> CampaignListing:
     return campaign_service().create_campaign(
         campaign_id=campaign_id,
-        repo_root=_workspace.resolve_repo_root(repo_root or None),
+        repo_root=_workspace.resolve_repo_root(None),
         releases=releases,
         machine_types=machine_types,
         features=features,
@@ -1063,17 +1048,22 @@ def retry_units(
         "bug: a summary and a units table for a reviewer, every attempt's "
         "job files, and the raw campaign files, with every configured "
         "secret replaced by <REDACTED:option>. Only a complete campaign "
-        "exports, never over an existing file."
+        "exports, never over an existing file. path is relative to the "
+        "state_dir in show_config."
     )
 )
 def export_campaign(campaign_id: CampaignIdArg) -> ExportCampaignResponse:
     state = _workspace.resolve_state_dir()
-    return campaign_service().export_campaign(
+    exported = campaign_service().export_campaign(
         campaign_id=campaign_id,
         output=layout.export_file(state, campaign_id),
         jobs=JobDirFiles(layout.jobs_dir(state)),
         writer=TarBundleWriter(),
         secrets=secret_options(_service.read_config().behave),
+    )
+    # Relative: the client may see the state directory at another path.
+    return exported.model_copy(
+        update={"path": str(Path(exported.path).relative_to(state))}
     )
 
 
@@ -1093,10 +1083,12 @@ def kill_job(job_id: JobId) -> KillJobResponse:
 
 @tool(
     description=(
-        "The checkout's config, which every job runs with: each pool's max "
-        "jobs and busy lanes, and the behave options set, each secret shown"
-        " as <set>. Read-only: only the user changes it, with pro-e2e "
-        "config set. A scenario's requires_config names options it needs."
+        "The checkout this server serves, with its git state, and its "
+        "config, which every job runs with: each pool's max jobs and busy "
+        "lanes, and the behave options set, each secret shown as <set>. "
+        "Every job runs the checkout's working tree as it is. Read-only: "
+        "only the user changes the config, with pro-e2e config set. A "
+        "scenario's requires_config names options it needs."
     )
 )
 def show_config() -> ConfigResponse:
@@ -1110,6 +1102,12 @@ def _reconcile_forever() -> None:
 
 
 def main() -> None:
+    print(
+        "pro-e2e mcp: serving {} at http://{}:{}/mcp".format(
+            _settings.repo_root, _settings.host, _settings.port
+        ),
+        file=sys.stderr,
+    )
     ignored = ignored_behave_settings(os.environ)
     if ignored:
         print(

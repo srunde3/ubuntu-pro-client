@@ -255,7 +255,16 @@ class Workspace(Protocol):
     """Resolves repository paths and the subprocess environment at runtime."""
 
     def resolve_repo_root(self, override: str | None) -> Path:
-        """Resolve the repository root, raising ValueError if invalid."""
+        """``override`` if given, else the served checkout.
+
+        Raises ValueError if ``override`` is not a checkout, or if neither
+        is given.
+        """
+        ...
+
+    def resolve_state_dir(self) -> Path:
+        """Resolve the state directory: where every job, campaign, lane and
+        the config are kept."""
         ...
 
     def resolve_jobs_dir(self) -> Path:

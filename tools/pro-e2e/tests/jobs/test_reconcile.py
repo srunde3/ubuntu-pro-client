@@ -18,8 +18,7 @@ pytestmark = pytest.mark.integration
 RECONCILE_BY = {
     "server": [
         "-c",
-        "from pro_e2e.mcp.server import create_service\n"
-        "create_service().reconcile()",
+        "from pro_e2e.mcp.server import _service\n_service.reconcile()",
     ],
     # Any command reconciles; config is the cheapest.
     "cli": ["-m", "pro_e2e.cli", "config", "--repo-root", "."],

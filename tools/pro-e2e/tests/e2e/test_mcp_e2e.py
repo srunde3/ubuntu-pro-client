@@ -3,7 +3,6 @@
 
 import os
 import time
-from pathlib import Path
 
 import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -25,8 +24,6 @@ async def test_mcp_e2e_long_running_attach_flow(monkeypatch):
             "UACLIENT_BEHAVE_CONTRACT_TOKEN is required for real attach e2e"
         )
 
-    repo_root = Path(__file__).resolve().parents[4]
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo_root))
     # Jobs take behave settings only from the checkout's config.
     server_module._service.set_config("behave.contract_token", contract_token)
 

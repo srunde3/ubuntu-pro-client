@@ -16,6 +16,7 @@ from pro_e2e.campaign.ports import QueueRefused
 from pro_e2e.jobs.adapters import (
     LocalJobResultStore,
     LocalJobResultStoreFactory,
+    LocalWorkspace,
 )
 from pro_e2e.jobs.domain import layout
 from pro_e2e.jobs.domain.catalog import Catalog
@@ -33,6 +34,21 @@ def private_state_dir(monkeypatch, tmp_path):
     """Every front-end reconciles; none may touch a real checkout's state.
     A test that needs its own state directory sets this again."""
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
+
+
+@pytest.fixture
+def serve_checkout(monkeypatch):
+    """Point the MCP server at another checkout, as starting it with
+    ``--repo-root`` would."""
+
+    def serve(repo_root: Path) -> None:
+        workspace = LocalWorkspace(repo_root=repo_root.resolve())
+        monkeypatch.setattr(server_module, "_workspace", workspace)
+        monkeypatch.setattr(
+            server_module, "_service", server_module.create_service(workspace)
+        )
+
+    return serve
 
 
 @pytest.fixture(autouse=True)
@@ -350,8 +366,10 @@ class FakeWorkspace:
         repo_root_error: str | None = None,
         repo_state: RepoState | None = None,
         campaign_dir: Path | None = None,
+        state_dir: Path | None = None,
     ) -> None:
         self._repo_root = repo_root
+        self._state_dir = state_dir
         self._jobs_dir = jobs_dir
         self._campaign_dir = campaign_dir
         self._env = env if env is not None else {}
@@ -371,6 +389,11 @@ class FakeWorkspace:
                 "override was given"
             )
         return self._repo_root
+
+    def resolve_state_dir(self) -> Path:
+        if self._state_dir is None:
+            raise ValueError("FakeWorkspace has no state_dir configured")
+        return self._state_dir
 
     def resolve_jobs_dir(self) -> Path:
         if self._jobs_dir is None:

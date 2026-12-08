@@ -461,48 +461,55 @@ class FileConfigStore:
         )
 
 
+def validated_repo_root(candidate: Path) -> Path:
+    """``candidate``, resolved, if it is an ubuntu-pro-client checkout.
+
+    Raises ValueError otherwise. behave reads its settings from tox.ini's
+    [behave] section, so a checkout needs both features/ and tox.ini.
+    """
+    resolved = candidate.resolve()
+    if (
+        not (resolved / "features").exists()
+        or not (resolved / "tox.ini").exists()
+    ):
+        raise ValueError(
+            "{} is not an ubuntu-pro-client checkout: it needs features/ "
+            "and tox.ini".format(candidate)
+        )
+    return resolved
+
+
 class LocalWorkspace:
     """Resolves repository paths and the subprocess environment at runtime.
 
-    ``state_dir``, when given, fixes the state directory: a job process
-    knows it from its own job directory, whatever its environment says.
+    ``repo_root`` is the checkout this workspace serves: every call that
+    names no checkout uses it. ``state_dir``, when given, fixes the state
+    directory: a job process knows it from its own job directory, whatever
+    its environment says.
     """
 
-    def __init__(self, state_dir: Path | None = None) -> None:
+    def __init__(
+        self, state_dir: Path | None = None, repo_root: Path | None = None
+    ) -> None:
         self._state_dir = state_dir
+        self._repo_root = repo_root
 
     def resolve_repo_root(self, override: str | None) -> Path:
         if override:
-            return self._validated_repo_root(Path(override).expanduser())
-
-        env_value = os.environ.get(layout.REPO_ENV_VAR)
-        if env_value:
-            return self._validated_repo_root(Path(env_value).expanduser())
-
-        detected = self._detect_repo_root(Path(__file__).resolve())
-        if detected is not None:
-            return detected
-
+            return validated_repo_root(Path(override).expanduser())
+        if self._repo_root is not None:
+            return self._repo_root
         raise ValueError(
-            "Could not determine repo_root: not running from within a "
-            "source checkout of ubuntu-pro-client (a non-editable "
-            "install). Pass repo_root explicitly or set "
-            "UBUNTU_PRO_CLIENT_REPO."
+            "No checkout to use: pass --repo-root or set {}".format(
+                layout.REPO_ENV_VAR
+            )
         )
-
-    def _detect_repo_root(self, start: Path) -> Path | None:
-        for candidate in [start, *start.parents]:
-            if (candidate / "features").exists() and (
-                candidate / "tox.ini"
-            ).exists():
-                return candidate.resolve()
-        return None
 
     def resolve_state_dir(self) -> Path:
         """Where everything this server writes goes.
 
-        ``$PRO_E2E_STATE_DIR``, else the server's own checkout's state
-        directory. A per-call ``repo_root`` never moves it.
+        ``$PRO_E2E_STATE_DIR``, else the served checkout's state directory.
+        A per-call ``repo_root`` never moves it.
         """
         if self._state_dir is not None:
             return self._state_dir
@@ -555,15 +562,3 @@ class LocalWorkspace:
         if result.returncode != 0:
             return None
         return result.stdout.strip()
-
-    def _validated_repo_root(self, candidate: Path) -> Path:
-        # behave reads its settings from tox.ini's [behave] section.
-        resolved = candidate.resolve()
-        features_dir = resolved / "features"
-        tox_file = resolved / "tox.ini"
-        if not features_dir.exists() or not tox_file.exists():
-            raise ValueError(
-                "Invalid repo_root: expected directory containing "
-                "features/ and tox.ini"
-            )
-        return resolved

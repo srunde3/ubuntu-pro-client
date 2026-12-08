@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import tarfile
 
 import pytest
@@ -726,10 +727,12 @@ class TestConfig:
         ] == 0
 
     def test_a_secret_read_from_stdin_is_never_shown(self, config):
-        shown = config("set", "behave.contract_token", "-", stdin="secret\n")
+        # Unlike the word "secret", which the test's own paths contain.
+        token = "C0ntractT0ken"
+        shown = config("set", "behave.contract_token", "-", stdin=token + "\n")
 
         assert shown["behave"] == {"contract_token": "<set>"}
-        assert "secret" not in json.dumps(config())
+        assert token not in json.dumps(config())
 
     @pytest.mark.parametrize(
         "key, value, message",
@@ -999,9 +1002,10 @@ class TestCampaignCommands:
         assert "nothing was re-queued" in error
 
     def test_a_campaign_named_by_directory_cannot_run(
-        self, capsys, campaign_file, run
+        self, capsys, campaign_file, run, monkeypatch
     ):
         run(["campaign", "create"])
+        monkeypatch.delenv("UBUNTU_PRO_CLIENT_REPO", raising=False)
 
         code = main(["campaign", "run", "--campaign", str(campaign_file)])
 
@@ -1020,3 +1024,15 @@ def test_mcp_serves_the_tools_and_reconciles_nothing(monkeypatch, tmp_path):
 
     assert served == [True]
     assert not (tmp_path / "state").exists()
+
+
+def test_mcp_serves_the_checkout_given_with_repo_root(monkeypatch, tmp_path):
+    from pro_e2e.mcp import server
+
+    monkeypatch.setattr(server, "main", lambda: None)
+    # The server reads its checkout from the environment when it loads.
+    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", "/elsewhere")
+
+    assert main(["mcp", "--repo-root", str(tmp_path)]) == 0
+
+    assert os.environ["UBUNTU_PRO_CLIENT_REPO"] == str(tmp_path)

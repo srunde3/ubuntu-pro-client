@@ -35,7 +35,7 @@ The parts are layered: `cli`, then `mcp` and `job_process`, then `behave` and `c
 
 `job_process.py` is the process each job runs under. It builds its own `JobService` and reconciles jobs only.
 
-The front-ends are `mcp/server.py` and `cli.py`. Each builds its own `JobService` and `CampaignService` from the real adapters, as `job_process.py` builds its `JobService`, and gives a campaign's `CatalogFeatureReader` the same framework's catalog that its `JobService` validates units against; the copies are deliberate, and `tests/jobs/test_reconcile.py` runs the server's and the CLI's reconcile in their own processes, and a job process's reconcile after it exits. Their handlers parse arguments, call one service method and serialise the result. `mcp/settings.py` parses the server's own env vars (address, poll timeout) once into `Settings`; the checkout's config is `jobs/domain/config.py`, stored in `config.json`.
+The front-ends are `mcp/server.py` and `cli.py`. Each builds its own `JobService` and `CampaignService` from the real adapters, as `job_process.py` builds its `JobService`, and gives a campaign's `CatalogFeatureReader` the same framework's catalog that its `JobService` validates units against; the copies are deliberate, and `tests/jobs/test_reconcile.py` runs the server's and the CLI's reconcile in their own processes, and a job process's reconcile after it exits. Their handlers parse arguments, call one service method and serialise the result. `mcp/settings.py` parses the server's own env vars (address, poll timeout, the checkout served) once into `Settings`; the checkout's config is `jobs/domain/config.py`, stored in `config.json`.
 
 Small collaborators are passed as plain callables, not ports: the clock (`now_utc`, `now`, `monotonic`), `sleep`, `new_job_id` and the git read (`repo_state`). Tests replace them with lambdas.
 
@@ -58,7 +58,7 @@ Register MCP tools with the local `@tool` decorator in `mcp/server.py`, never wi
 
 ## State on disk
 
-Everything the server writes lives under its own checkout's `.pro-e2e/`, or under `$PRO_E2E_STATE_DIR` when it is set. A per-call `repo_root` chooses where behave runs and which feature files are read, never where files are written:
+A server serves one checkout, named when it starts with `--repo-root` or `UBUNTU_PRO_CLIENT_REPO` (DEC-01). Everything it writes lives under that checkout's `.pro-e2e/`, or under `$PRO_E2E_STATE_DIR` when it is set. A CLI command's `--repo-root` names the checkout it works on, and with it the state directory:
 
 | Path | Holds | Written by |
 | --- | --- | --- |
@@ -90,7 +90,8 @@ Only facts are written (the plan, intents, retries, attempts and their outcomes,
 
 - Shape the service and CLI first: what a response carries, and how many calls a task takes. Tune MCP defaults, limits and schema size separately, with constants of MCP's own where it differs from the CLI. Token cost justifies only the tuning.
 - A read whose items have two natural sizes answers briefly by default; `full` (`--full`) adds the rest. A brief item carries what the next decision needs, nothing the caller sent or can derive. A full item is a subclass of the brief one, in a union, so each serialises by its own class (DEC-51).
-- No response names a path in the state directory: a job's contents are read by job id (DEC-52). The checkout a job ran in and an export bundle's path are the exceptions.
+- No response names a path in the state directory: a job's contents are read by job id (DEC-52). The checkout a job ran in and an export bundle's path, relative to the state directory, are the exceptions.
+- No MCP tool takes a path on the server's disk: a client may see the checkout at another path (DEC-01).
 - A failure's `message` is whole wherever it is stored first; every bounded copy or view marks a cut with `truncated` and a marker naming the command that shows the rest (DEC-38).
 - A tool description says what the tool is for, the facts an agent cannot work out from the tools, and where to go next. It does not restate the response shape.
 - One name per command: the MCP tool, the CLI command and the service method say the same thing (`run_job`, `job run`, `JobService.run_job`). Parameters use the glossary's terms: `feature`, `scenario`, `release`, `machine_type`.

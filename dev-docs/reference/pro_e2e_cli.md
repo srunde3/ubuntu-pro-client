@@ -463,14 +463,16 @@ owner.
 ## mcp
 
 ```bash
-uv run pro-e2e mcp
+uv run pro-e2e mcp --repo-root DIR
 ```
 
-Serves the MCP tools over streamable HTTP at
+Serves the MCP tools for one checkout over streamable HTTP at
 `http://PRO_E2E_MCP_HOST:PRO_E2E_MCP_PORT/mcp` (default
 `http://127.0.0.1:21000/mcp`) until stopped, reconciling every 5 seconds and
-after every tool call. It prints no JSON and does not reconcile when it
-exits. The server's environment variables are listed in the
+after every tool call. `--repo-root` defaults to `$UBUNTU_PRO_CLIENT_REPO`;
+without either, or with a directory that is not a checkout, it exits with an
+error. No tool takes a checkout of its own. It prints no JSON and does not
+reconcile when it exits. The server's environment variables are listed in the
 [tool's README](../../tools/pro-e2e/README.md#environment-variables).
 
 ## Files

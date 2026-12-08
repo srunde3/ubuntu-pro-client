@@ -279,9 +279,12 @@ class PoolUsage(BaseModel):
 
 
 class ConfigResponse(BaseModel):
-    """The checkout's config: each pool's max jobs and busy lanes, and the
-    behave options every job runs with, secrets shown only as set."""
+    """The checkout served and where its state is kept, and its config:
+    each pool's max jobs and busy lanes, and the behave options every job
+    runs with, secrets shown only as set."""
 
+    checkout: RepoState = RepoState()
+    state_dir: str = ""
     pools: list[PoolUsage] = []
     behave: dict[str, str] = {}
 

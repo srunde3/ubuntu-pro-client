@@ -28,10 +28,9 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def fresh_server(tmp_path, monkeypatch):
+def fresh_server(tmp_path, monkeypatch, serve_checkout):
     """A server with no campaign store built yet."""
-    repo_root = make_repo_with_feature(tmp_path)
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo_root))
+    serve_checkout(make_repo_with_feature(tmp_path))
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setattr(server_module, "_store", None)
     return server_module

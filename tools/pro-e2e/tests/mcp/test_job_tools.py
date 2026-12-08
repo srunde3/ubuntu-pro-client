@@ -8,7 +8,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 import pro_e2e.mcp.server as server_module
 from pro_e2e.jobs.adapters import LocalWorkspace
 from pro_e2e.jobs.domain.pools import Pool
-from pro_e2e.jobs.messages import Failure, Outcome
+from pro_e2e.jobs.messages import Failure, Outcome, RepoState
 from pro_e2e.mcp.server import mcp
 from tests.conftest import (
     UNIT_SCENARIO,
@@ -60,8 +60,21 @@ async def test_mcp_lists_expected_tools():
 
 
 @pytest.mark.asyncio
+async def test_no_tool_takes_a_checkout():
+    # A client may see the checkout at another path, as an agent in a
+    # container does: the server serves the one it was started with.
+    async with create_connected_server_and_client_session(mcp) as client:
+        result = await client.list_tools()
+
+    assert [
+        tool.name
+        for tool in result.tools
+        if "repo_root" in tool.inputSchema.get("properties", {})
+    ] == []
+
+
+@pytest.mark.asyncio
 async def test_every_tool_call_ends_with_a_reconcile(monkeypatch):
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
     reconciles = []
     monkeypatch.setattr(
         server_module._service, "reconcile", lambda: reconciles.append(1)
@@ -76,7 +89,6 @@ async def test_every_tool_call_ends_with_a_reconcile(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_mcp_list_features_returns_json(monkeypatch):
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
 
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool("list_features", {})
@@ -88,13 +100,13 @@ async def test_mcp_list_features_returns_json(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mcp_list_features_uses_repo_root_override(tmp_path):
-    fake_repo = make_repo_with_feature(tmp_path)
+async def test_mcp_list_features_lists_the_served_checkout(
+    tmp_path, serve_checkout
+):
+    serve_checkout(make_repo_with_feature(tmp_path))
 
     async with create_connected_server_and_client_session(mcp) as client:
-        result = await client.call_tool(
-            "list_features", {"repo_root": str(fake_repo)}
-        )
+        result = await client.call_tool("list_features", {})
 
     payload = result_json(result)
     assert [feature["path"] for feature in payload["features"]] == [
@@ -103,22 +115,7 @@ async def test_mcp_list_features_uses_repo_root_override(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_mcp_list_features_rejects_invalid_repo_root(tmp_path):
-    invalid_repo = tmp_path / "invalid-root"
-    invalid_repo.mkdir()
-
-    async with create_connected_server_and_client_session(mcp) as client:
-        result = await client.call_tool(
-            "list_features", {"repo_root": str(invalid_repo)}
-        )
-
-    error_text = result_error_text(result)
-    assert "Invalid repo_root" in error_text
-
-
-@pytest.mark.asyncio
 async def test_mcp_describe_feature_returns_detail(monkeypatch):
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
 
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool(
@@ -136,7 +133,6 @@ async def test_mcp_describe_feature_returns_detail(monkeypatch):
 async def test_mcp_describe_feature_adds_examples_rows_in_full(
     monkeypatch, full, has_examples
 ):
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
 
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool(
@@ -150,7 +146,6 @@ async def test_mcp_describe_feature_adds_examples_rows_in_full(
 
 @pytest.mark.asyncio
 async def test_mcp_list_dimensions_returns_values(monkeypatch):
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
 
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool("list_dimensions", {})
@@ -161,13 +156,13 @@ async def test_mcp_list_dimensions_returns_values(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mcp_find_scenarios_refuses_an_unknown_release(tmp_path):
-    fake_repo = make_repo_with_feature(tmp_path)
+async def test_mcp_find_scenarios_refuses_an_unknown_release(
+    tmp_path, serve_checkout
+):
+    serve_checkout(make_repo_with_feature(tmp_path))
 
     async with create_connected_server_and_client_session(mcp) as client:
-        result = await client.call_tool(
-            "find_scenarios", {"release": "nobel", "repo_root": str(fake_repo)}
-        )
+        result = await client.call_tool("find_scenarios", {"release": "nobel"})
 
     error_text = result_error_text(result)
     assert "Unknown release: nobel. Did you mean noble?" in error_text
@@ -195,7 +190,7 @@ def broken_checkout(tmp_path, monkeypatch):
     monkeypatch.setattr(
         server_module,
         "_service",
-        make_service(LocalWorkspace(), launcher=launcher),
+        make_service(LocalWorkspace(repo_root=repo_root), launcher=launcher),
     )
     return repo_root, launcher
 
@@ -207,9 +202,7 @@ async def test_mcp_list_features_shows_a_broken_feature_file(
     repo_root, _ = broken_checkout(tmp_path, monkeypatch)
 
     async with create_connected_server_and_client_session(mcp) as client:
-        result = await client.call_tool(
-            "list_features", {"repo_root": str(repo_root)}
-        )
+        result = await client.call_tool("list_features", {})
 
     payload = result_json(result)
     assert [f["path"] for f in payload["features"]] == [
@@ -228,7 +221,7 @@ async def test_mcp_describe_feature_names_a_broken_file_and_its_error(
     async with create_connected_server_and_client_session(mcp) as client:
         result = await client.call_tool(
             "describe_feature",
-            {"feature": BROKEN_PATH, "repo_root": str(repo_root)},
+            {"feature": BROKEN_PATH},
         )
 
     error_text = result_error_text(result)
@@ -251,7 +244,6 @@ async def test_mcp_run_jobs_refuses_a_broken_feature_file(
                 "combos": [
                     {"release": "jammy", "machine_type": "lxd-container"}
                 ],
-                "repo_root": str(repo_root),
             },
         )
 
@@ -268,7 +260,6 @@ REAL_UNIT_SCENARIO = "Attach command with json output"
 
 @pytest.mark.asyncio
 async def test_mcp_run_jobs_wait_and_log_flow(monkeypatch, tmp_path):
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path))
 
     # Real wiring but for the launcher: each job ends as soon as it starts,
@@ -281,7 +272,7 @@ async def test_mcp_run_jobs_wait_and_log_flow(monkeypatch, tmp_path):
         server_module,
         "_service",
         make_service(
-            LocalWorkspace(),
+            LocalWorkspace(repo_root=_REPO_ROOT),
             launcher=launcher,
             monotonic=time.monotonic,
             sleep=time.sleep,
@@ -355,7 +346,6 @@ LONG_MESSAGE = "x" * (server_module.FULL_MESSAGE_CHARS + 1)
 async def test_mcp_job_rows_cut_a_long_failure_message(
     monkeypatch, tmp_path, full, chars
 ):
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path))
     launcher = FakeJobLauncher(
         tmp_path / "jobs",
@@ -377,7 +367,9 @@ async def test_mcp_job_rows_cut_a_long_failure_message(
         server_module,
         "_service",
         make_service(
-            LocalWorkspace(), launcher=launcher, new_job_id=lambda: "job-1"
+            LocalWorkspace(repo_root=_REPO_ROOT),
+            launcher=launcher,
+            new_job_id=lambda: "job-1",
         ),
     )
 
@@ -511,26 +503,39 @@ RAISED_LXD_MAX_JOBS = 3
 SECRET_TOKEN = "secret"
 # A behave option that is not a secret, so it is shown as it is.
 PLAIN_PPA = "ppa:a/b"
+CHECKOUT_COMMIT = "a" * 40
 
 
 @pytest.mark.asyncio
-async def test_show_config_shows_the_config_with_secrets_hidden(
+async def test_show_config_shows_the_checkout_and_its_config(
     monkeypatch,
 ):
     config = FakeConfigStore(
         max_jobs={Pool.LXD: RAISED_LXD_MAX_JOBS},
         behave={"contract_token": SECRET_TOKEN, "custom_ppa": PLAIN_PPA},
     )
+    workspace = FakeWorkspace(
+        repo_root=Path("/srv/checkout"),
+        state_dir=Path("/srv/checkout/.pro-e2e"),
+        repo_state=RepoState(
+            commit=CHECKOUT_COMMIT, branch="main", dirty=True
+        ),
+    )
     monkeypatch.setattr(
-        server_module,
-        "_service",
-        make_service(LocalWorkspace(), config=config),
+        server_module, "_service", make_service(workspace, config=config)
     )
 
     async with create_connected_server_and_client_session(mcp) as client:
         shown = result_json(await client.call_tool("show_config", {}))
 
     assert shown == {
+        "checkout": {
+            "root": "/srv/checkout",
+            "commit": CHECKOUT_COMMIT,
+            "branch": "main",
+            "dirty": True,
+        },
+        "state_dir": "/srv/checkout/.pro-e2e",
         "pools": [
             {"pool": "lxd", "max_jobs": RAISED_LXD_MAX_JOBS, "busy": 0},
             {"pool": "cloud", "max_jobs": 0, "busy": 0},
@@ -544,7 +549,6 @@ async def test_show_config_shows_the_config_with_secrets_hidden(
 async def test_mcp_runs_several_jobs_and_waits_until_any_ends(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(_REPO_ROOT))
     launcher = FakeJobLauncher(tmp_path)
     issued = iter(["job-1", "job-2"])
     monkeypatch.setattr(

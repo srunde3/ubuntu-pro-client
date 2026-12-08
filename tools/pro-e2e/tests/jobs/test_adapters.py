@@ -213,41 +213,38 @@ def test_resolve_repo_root_override(tmp_path):
     assert workspace.resolve_repo_root(str(repo)) == repo.resolve()
 
 
-def test_resolve_repo_root_env(tmp_path, monkeypatch):
+def test_resolve_repo_root_defaults_to_the_served_checkout(tmp_path):
     repo = make_repo_with_feature(tmp_path, rel=None)
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo))
-    workspace = LocalWorkspace()
-    assert workspace.resolve_repo_root(None) == repo.resolve()
+    workspace = LocalWorkspace(repo_root=repo)
+
+    assert workspace.resolve_repo_root(None) == repo
+
+
+def test_an_override_wins_over_the_served_checkout(tmp_path):
+    served = make_repo_with_feature(tmp_path / "served", rel=None)
+    other = make_repo_with_feature(tmp_path / "other", rel=None)
+    workspace = LocalWorkspace(repo_root=served)
+
+    assert workspace.resolve_repo_root(str(other)) == other.resolve()
 
 
 def test_resolve_repo_root_invalid(tmp_path):
     invalid = tmp_path / "invalid"
     invalid.mkdir()
     workspace = LocalWorkspace()
-    with pytest.raises(ValueError, match="Invalid repo_root"):
+    with pytest.raises(ValueError, match="not an ubuntu-pro-client checkout"):
         workspace.resolve_repo_root(str(invalid))
 
 
-def test_detect_repo_root_walks_up_to_features_and_tox(tmp_path):
+def test_with_no_checkout_served_or_named_the_checkout_is_refused(
+    tmp_path, monkeypatch
+):
+    # The environment is not read here: the front-end that builds the
+    # workspace decides which checkout it serves.
     repo = make_repo_with_feature(tmp_path, rel=None)
-    nested = repo / "tools" / "pro-e2e" / "pro_e2e"
-    nested.mkdir(parents=True)
+    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo))
     workspace = LocalWorkspace()
-    assert (
-        workspace._detect_repo_root(nested / "adapters.py") == repo.resolve()
-    )
 
-
-def test_detect_repo_root_returns_none_outside_a_checkout(tmp_path):
-    isolated = tmp_path / "isolated" / "site-packages" / "pro_e2e.jobs"
-    isolated.mkdir(parents=True)
-    workspace = LocalWorkspace()
-    assert workspace._detect_repo_root(isolated / "adapters.py") is None
-
-
-def test_resolve_repo_root_raises_clear_error_when_undetectable(monkeypatch):
-    workspace = LocalWorkspace()
-    monkeypatch.setattr(workspace, "_detect_repo_root", lambda start: None)
     with pytest.raises(ValueError, match="UBUNTU_PRO_CLIENT_REPO"):
         workspace.resolve_repo_root(None)
 
@@ -257,8 +254,7 @@ def test_state_defaults_to_one_directory_in_the_servers_checkout(
 ):
     repo = make_repo_with_feature(tmp_path)
     monkeypatch.delenv("PRO_E2E_STATE_DIR", raising=False)
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo))
-    workspace = LocalWorkspace()
+    workspace = LocalWorkspace(repo_root=repo.resolve())
 
     state = repo.resolve() / ".pro-e2e"
 

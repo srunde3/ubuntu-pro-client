@@ -26,14 +26,14 @@ FEATURE = """Feature: Example feature
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
-    """A minimal checkout, with campaign files kept out of it."""
+def repo(tmp_path, monkeypatch, serve_checkout):
+    """A minimal checkout, served, with campaign files kept out of it."""
     repo_root = tmp_path / "repo"
     features = repo_root / "features"
     features.mkdir(parents=True)
     (features / "example.feature").write_text(FEATURE)
     (repo_root / "tox.ini").write_text("[tox]\n")
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo_root))
+    serve_checkout(repo_root)
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
     return repo_root
 
@@ -531,9 +531,9 @@ async def test_export_campaign_writes_the_bundle(repo, jobs, tmp_path):
         )
 
     payload = result_json(result)
-    assert payload["path"] == str(
-        tmp_path / "state" / "exports" / "1234567.tar.gz"
-    )
+    # Relative to the state directory, which the client may see elsewhere.
+    assert payload["path"] == "exports/1234567.tar.gz"
+    assert (tmp_path / "state" / payload["path"]).is_file()
     assert payload["counts"]["passed"] == 2
 
 
@@ -563,7 +563,7 @@ async def test_export_campaign_redacts_configured_secrets(
             "export_campaign", {"campaign_id": "1234567"}
         )
 
-    with tarfile.open(result_json(result)["path"]) as archive:
+    with tarfile.open(state / result_json(result)["path"]) as archive:
         bundled = archive.extractfile("1234567/jobs/job1/stdout.log").read()
     assert bundled == b"attach <REDACTED:contract_token>"
 

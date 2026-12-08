@@ -33,6 +33,7 @@ from pro_e2e.campaign.domain.records import CampaignState, UnitState
 from pro_e2e.campaign.domain.state import reduce_units, state_of
 from pro_e2e.campaign.repo import repo_state
 from pro_e2e.campaign.service import CampaignService
+from pro_e2e.jobs.adapters import LocalWorkspace
 from pro_e2e.jobs.domain.pools import Pool
 from pro_e2e.jobs.service import JobServiceError, UnknownJobError
 from pro_e2e.mcp.server import create_service
@@ -112,12 +113,11 @@ def _most_at_once(spans):
 @needs_contract_token
 def test_a_campaign_runs_its_jobs_side_by_side(monkeypatch, tmp_path):
     repo_root = Path(__file__).resolve().parents[4]
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo_root))
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
 
     store = JsonlCampaignStore(tmp_path / "state" / "campaigns")
     # The test's own state directory, so max jobs is this test's.
-    service = create_service()
+    service = create_service(LocalWorkspace(repo_root=repo_root))
     service.set_config("max_jobs.lxd", str(LANES))
     campaigns = campaigns_over(service, store)
     created = campaigns.create_campaign(
@@ -189,11 +189,10 @@ def test_pause_with_kill_stops_a_real_job_and_run_redoes_it(
     monkeypatch, tmp_path
 ):
     repo_root = Path(__file__).resolve().parents[4]
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo_root))
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
 
     store = JsonlCampaignStore(tmp_path / "state" / "campaigns")
-    service = create_service()
+    service = create_service(LocalWorkspace(repo_root=repo_root))
     campaigns = campaigns_over(service, store)
     campaigns.create_campaign(
         campaign_id=KILL_CAMPAIGN_ID,

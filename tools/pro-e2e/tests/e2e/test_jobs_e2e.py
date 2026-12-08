@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from pro_e2e.jobs.adapters import LocalWorkspace
 from pro_e2e.mcp.server import create_service
 from tests.conftest import run_one
 
@@ -31,9 +32,12 @@ SAMPLE_INTERVAL_SECONDS = 0.5
 # Run in a separate interpreter: what a restarted server or the CLI would do.
 OTHER_PROCESS = """
 import json, os, sys
+from pathlib import Path
+from pro_e2e.jobs.adapters import LocalWorkspace
 from pro_e2e.mcp.server import create_service
 
-service = create_service()
+checkout = Path(os.environ["UBUNTU_PRO_CLIENT_REPO"])
+service = create_service(LocalWorkspace(repo_root=checkout))
 job_id = sys.argv[1]
 before = service.job_status(job_id).state.value
 killed = service.kill_job(job_id).killed
@@ -47,9 +51,8 @@ def test_another_process_sees_a_running_job_and_kills_it(
     monkeypatch, tmp_path
 ):
     repo_root = Path(__file__).resolve().parents[4]
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo_root))
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
-    service = create_service()
+    service = create_service(LocalWorkspace(repo_root=repo_root))
 
     started = run_one(
         service,
@@ -88,9 +91,8 @@ def test_two_jobs_on_one_lane_run_back_to_back_with_nobody_calling(
     monkeypatch, tmp_path
 ):
     repo_root = Path(__file__).resolve().parents[4]
-    monkeypatch.setenv("UBUNTU_PRO_CLIENT_REPO", str(repo_root))
     monkeypatch.setenv("PRO_E2E_STATE_DIR", str(tmp_path / "state"))
-    service = create_service()
+    service = create_service(LocalWorkspace(repo_root=repo_root))
 
     first = run_one(
         service,
