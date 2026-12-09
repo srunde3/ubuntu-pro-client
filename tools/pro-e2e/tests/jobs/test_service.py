@@ -180,7 +180,6 @@ def test_list_features_filters_by_release_and_machine_type(tmp_path):
 ATTACH_ON_A_MACHINE = {
     "name": "Attach on a machine",
     "line": 4,
-    "type": "scenario_outline",
     "tags": [],
     "requires_config": ["contract_token"],
     "combos": [
@@ -281,7 +280,6 @@ def test_find_scenarios_filters_by_tag(tmp_path):
             "name": "Attach invalid token",
             # Under its @arm64 tag, in _OUTLINE_FEATURE.
             "line": 14,
-            "type": "scenario_outline",
             "tags": ["arm64"],
             "requires_config": ["contract_token"],
             "combo_count": 1,
@@ -355,7 +353,6 @@ ATTACH = catalog.FeatureDetail(
         catalog.ScenarioSummary(
             name=UNIT_SCENARIO,
             line=4,
-            type="scenario_outline",
             tags=[],
             requires_config=[],
             example_columns=["release", "machine_type"],

@@ -351,7 +351,6 @@ def test_every_field_of_a_read_feature_reaches_the_catalog():
             catalog.ScenarioSummary(
                 name="Attach on a machine",
                 line=4,
-                type="scenario_outline",
                 tags=["slow", "uses.config.contract_url"],
                 # The feature's config tags count for its scenarios.
                 requires_config=["contract_token", "contract_url"],

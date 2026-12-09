@@ -27,8 +27,6 @@ from pro_e2e.jobs.messages import Instance
 from pro_e2e.jobs.ports import FeatureParseError
 
 _CONFIG_TAG_PREFIX = "uses.config."
-# Every scenario the suite reader accepts is an outline.
-_SCENARIO_TYPE = "scenario_outline"
 
 
 def requires_config_from_tags(tags: Sequence[str]) -> list[str]:
@@ -74,7 +72,6 @@ def to_scenario(
     return ScenarioSummary(
         name=scenario.name,
         line=scenario.source.line,
-        type=_SCENARIO_TYPE,
         tags=tags,
         requires_config=requires_config_from_tags([*feature_tags, *tags]),
         example_columns=columns,

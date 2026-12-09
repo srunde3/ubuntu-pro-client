@@ -28,7 +28,6 @@ class ScenarioSummary(BaseModel):
 
     name: str = ""
     line: int = 0
-    type: str = ""
     tags: list[str] = []
     requires_config: list[str] = []
     combos: list[Combo] = []
@@ -78,7 +77,6 @@ class ScenarioMatch(BaseModel):
     feature: str = ""
     name: str = ""
     line: int = 0
-    type: str = ""
     tags: list[str] = []
     requires_config: list[str] = []
     combo_count: int = 0

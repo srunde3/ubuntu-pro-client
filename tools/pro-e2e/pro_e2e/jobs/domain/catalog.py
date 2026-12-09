@@ -1,9 +1,9 @@
 """The catalog of a checkout: its features, their scenarios and combos.
 
 A test framework's adapter builds the catalog from its own files, and the
-queries here read it. A scenario's ``type``, ``example_columns`` and
-``examples`` keep the shape a Gherkin outline gives them, since
-``describe_feature`` shows them as they are.
+queries here read it. A scenario's ``example_columns`` and ``examples``
+keep the shape a Gherkin outline gives them, since ``describe_feature``
+shows them as they are.
 """
 
 import difflib
@@ -42,7 +42,6 @@ class ScenarioSummary:
 
     name: str
     line: int
-    type: str
     tags: list[str]
     requires_config: list[str]
     example_columns: list[str]

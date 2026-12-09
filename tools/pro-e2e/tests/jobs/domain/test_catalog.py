@@ -20,7 +20,6 @@ def test_catalog_entry_aggregates_scenarios():
             catalog.ScenarioSummary(
                 name="Attach on a machine",
                 line=SCENARIO_LINE,
-                type="scenario_outline",
                 tags=[],
                 requires_config=["contract_token"],
                 example_columns=[],
@@ -34,7 +33,6 @@ def test_catalog_entry_aggregates_scenarios():
             catalog.ScenarioSummary(
                 name="Attach invalid token",
                 line=SCENARIO_LINE,
-                type="scenario_outline",
                 tags=[],
                 requires_config=["contract_token_staging_expired"],
                 example_columns=[],
@@ -61,7 +59,6 @@ def test_scenario_matches_filters():
     scenario = catalog.ScenarioSummary(
         name="Attach on a machine",
         line=SCENARIO_LINE,
-        type="scenario",
         tags=["arm64"],
         requires_config=[],
         example_columns=[],
@@ -90,7 +87,6 @@ def test_aggregate_dimensions_counts_scenarios_once_per_value():
                 catalog.ScenarioSummary(
                     name="Attach on a machine",
                     line=SCENARIO_LINE,
-                    type="scenario",
                     tags=[],
                     requires_config=[],
                     example_columns=[],
@@ -104,7 +100,6 @@ def test_aggregate_dimensions_counts_scenarios_once_per_value():
                 catalog.ScenarioSummary(
                     name="Detach",
                     line=SCENARIO_LINE,
-                    type="scenario",
                     tags=[],
                     requires_config=[],
                     example_columns=[],
@@ -179,7 +174,6 @@ def feature_of(scenarios):
             catalog.ScenarioSummary(
                 name=name,
                 line=SCENARIO_LINE,
-                type="scenario_outline",
                 tags=[],
                 requires_config=[],
                 example_columns=[],
@@ -210,7 +204,6 @@ FILTERED_FEATURE = catalog.FeatureDetail(
         catalog.ScenarioSummary(
             name="Attach on a machine",
             line=SCENARIO_LINE,
-            type="scenario_outline",
             tags=["arm64"],
             requires_config=[],
             example_columns=[],

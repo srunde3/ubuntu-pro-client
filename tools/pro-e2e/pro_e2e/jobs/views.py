@@ -46,7 +46,6 @@ def to_scenario_summary(
     brief = ScenarioSummary(
         name=scenario.name,
         line=scenario.line,
-        type=scenario.type,
         tags=list(scenario.tags),
         requires_config=list(scenario.requires_config),
         combos=[to_combo(combo) for combo in scenario.combos],
@@ -72,7 +71,6 @@ def to_scenario_match(
         feature=feature,
         name=scenario.name,
         line=scenario.line,
-        type=scenario.type,
         tags=list(scenario.tags),
         requires_config=list(scenario.requires_config),
         combo_count=len(combos),
