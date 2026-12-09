@@ -363,7 +363,7 @@ ATTACH = catalog.FeatureDetail(
         )
     ],
 )
-# Any parser error: the service passes it on as it is.
+# Any reason a file cannot be read: the service passes it on as it is.
 PARSE_ERROR = 'Parser failure in state=steps at line 9: "Bogus line"'
 BROKEN = catalog.UnreadableFeature(
     path="features/broken.feature", error=PARSE_ERROR
@@ -372,7 +372,7 @@ BROKEN = catalog.UnreadableFeature(
 
 def unreadable_checkout(tmp_path, launcher=None, **framework):
     """A service over a checkout with one good feature and one file that
-    cannot be parsed."""
+    cannot be read."""
     framework.setdefault("catalog", [ATTACH])
     framework.setdefault("unreadable", [BROKEN])
     return _make_service(
@@ -477,9 +477,7 @@ def test_run_jobs_accepts_normalized_listed_feature(tmp_path):
 def test_run_jobs_refuses_a_name_the_feature_lacks(tmp_path):
     repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
     (repo_root / "features/cli/attach.feature").write_text(
-        "Feature: attach\n"
-        "  Scenario: Attach command with token\n"
-        "    Given a step\n",
+        UNIT_FEATURE.replace(UNIT_SCENARIO, "Attach command with token"),
         encoding="utf-8",
     )
     launcher = FakeJobLauncher()
@@ -519,23 +517,26 @@ def test_run_jobs_refuses_a_combo_the_scenario_lacks(tmp_path):
 
 
 def test_run_jobs_refuses_an_ambiguous_unit(tmp_path):
-    # Two outlines share a name and the jammy lxd-container row, so behave
-    # would run both: no job can name exactly one unit.
-    repo_root = make_repo_with_feature(tmp_path, "features/cli/attach.feature")
-    (repo_root / "features/cli/attach.feature").write_text(
-        UNIT_FEATURE + "\n" + UNIT_FEATURE.split("\n", 1)[1],
-        encoding="utf-8",
-    )
-    launcher = FakeJobLauncher()
+    # Two scenarios share a name and a combo, so the framework would run
+    # both: no job can name exactly one unit. behave's suite reader refuses
+    # such a file; a framework without that rule relies on this check.
+    launcher = FakeJobLauncher(tmp_path)
     service = _make_service(
-        FakeWorkspace(repo_root=repo_root, jobs_dir=tmp_path),
+        FakeWorkspace(repo_root=tmp_path, jobs_dir=tmp_path),
+        framework=FakeFramework(
+            catalog=[
+                dataclasses.replace(
+                    ATTACH, scenarios=ATTACH.scenarios + ATTACH.scenarios
+                )
+            ]
+        ),
         launcher=launcher,
     )
 
     with pytest.raises(JobServiceError, match="More than one scenario"):
         run_one(
             service,
-            "features/cli/attach.feature",
+            ATTACH_PATH,
             scenario=UNIT_SCENARIO,
             release="jammy",
             machine_type="lxd-container",

@@ -41,6 +41,7 @@ from types import FrameType
 from typing import Sequence
 
 from pro_e2e.behave.framework import BehaveFramework
+from pro_e2e.behave.suite import no_reader
 from pro_e2e.jobs.adapters import (
     FileConfigStore,
     FileLanePool,
@@ -61,8 +62,9 @@ from pro_e2e.jobs.messages import JobResult
 from pro_e2e.jobs.ports import Framework
 from pro_e2e.jobs.service import JobService
 
-# The test framework every job runs under.
-FRAMEWORK = BehaveFramework()
+# The test framework every job runs under. A job's runs are known when it
+# is queued, so this process reads no feature files.
+FRAMEWORK = BehaveFramework(no_reader)
 
 # The module a job process runs as, for the launcher.
 ENTRY = "pro_e2e.job_process"

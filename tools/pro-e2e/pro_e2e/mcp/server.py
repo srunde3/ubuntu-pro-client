@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
 from pro_e2e.behave.framework import BehaveFramework
+from pro_e2e.behave.suite import ReaderError, load_reader
 from pro_e2e.campaign.adapters import (
     CatalogFeatureReader,
     JobDirFiles,
@@ -91,9 +92,6 @@ from pro_e2e.mcp.settings import (
 
 logger = logging.getLogger(__name__)
 
-# The test framework every job and campaign in this process uses.
-FRAMEWORK = BehaveFramework()
-
 # How a reader of this server sees a job's errors: named at the end of a
 # cut failure message.
 ERRORS_COMMAND = "job_errors"
@@ -116,6 +114,11 @@ try:
 except ConfigError as exc:
     print(f"pro-e2e mcp: invalid configuration: {exc}", file=sys.stderr)
     raise SystemExit(1) from None
+
+# The test framework every job and campaign in this process uses. It reads
+# feature files with the served checkout's suite reader, which main loads
+# before the server listens.
+FRAMEWORK = BehaveFramework(lambda: load_reader(_settings.repo_root))
 
 # mcp's Settings.lifespan field has an unresolved forward reference at class
 # definition time; rebuilding it here, once, avoids an
@@ -433,8 +436,8 @@ async def healthcheck(request):
     description=(
         "Find feature files to test. The release, machine_type and tag "
         "filters keep features with a matching scenario. unreadable names "
-        "each file that cannot be parsed, with the parser's error. Next: "
-        "describe_feature for a feature's scenarios."
+        "each file that cannot be read, with the suite reader's reasons. "
+        "Next: describe_feature for a feature's scenarios."
     )
 )
 def list_features(
@@ -748,7 +751,7 @@ def job_logs(
         "machine_type -- are in scope, what was attempted and what each "
         "attempt established. Units come only from the combos each scenario"
         " supports. Omit every filter for the whole suite; a scope over a "
-        "feature file that cannot be parsed is refused. Check total_units "
+        "feature file that cannot be read is refused. Check total_units "
         "before running. max_jobs sets the jobs in flight per pool (lxd, "
         "cloud, wsl): 1 when left out, never above the checkout's max jobs,"
         " which only the user changes. Next: control_campaign to run it."
@@ -1133,6 +1136,11 @@ def _listen(host: str, port: int) -> socket.socket:
 
 
 def main() -> None:
+    try:
+        load_reader(_settings.repo_root)
+    except ReaderError as error:
+        print("pro-e2e mcp: {}".format(error), file=sys.stderr)
+        raise SystemExit(1) from None
     sock = _listen(_settings.host, _settings.port)
     print(
         "pro-e2e mcp: serving {} at http://{}:{}/mcp".format(

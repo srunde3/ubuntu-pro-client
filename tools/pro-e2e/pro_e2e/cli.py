@@ -24,6 +24,8 @@ from typing import Any, Callable, Iterator, Sequence
 from pydantic import BaseModel
 
 from pro_e2e.behave.framework import BehaveFramework
+from pro_e2e.behave.suite import SuiteReader
+from pro_e2e.behave.suite import load_reader as load_checkout_reader
 from pro_e2e.campaign.adapters import (
     CampaignDirStore,
     CatalogFeatureReader,
@@ -38,7 +40,6 @@ from pro_e2e.campaign.domain.records import (
     DEFAULT_INSTALL_FROM,
     INSTALL_FROM_VALUES,
     STATES,
-    CampaignError,
     CampaignState,
     Filters,
 )
@@ -77,9 +78,6 @@ from pro_e2e.jobs.service import JobService, JobServiceError, UnknownJobError
 Output = BaseModel | Iterator[BaseModel]
 
 
-# The test framework every job and campaign in this process uses.
-FRAMEWORK = BehaveFramework()
-
 # The module each job's process runs as (``pro_e2e/job_process.py``).
 JOB_PROCESS = "pro_e2e.job_process"
 
@@ -89,14 +87,14 @@ ERRORS_COMMAND = "pro-e2e job errors"
 
 
 def _service(
-    campaign_dir: Path, args: argparse.Namespace | None = None
+    campaign_dir: Path, args: argparse.Namespace, *, queue: bool = False
 ) -> CampaignService:
-    """The campaign service over one campaign's directory. With the
-    checkout known, it can queue and kill jobs, under the checkout's max
-    jobs; a campaign directory named outright cannot."""
+    """The campaign service over one campaign's directory. With ``queue``
+    and the checkout known, it can queue and kill jobs, under the
+    checkout's max jobs; a campaign directory named outright cannot."""
     jobs = None
     ceiling = None
-    if args is not None:
+    if queue:
         try:
             service = _job_service(args)
         except ValueError:
@@ -106,7 +104,7 @@ def _service(
             ceiling = service.read_config().max_jobs
     return CampaignService(
         store=CampaignDirStore(campaign_dir),
-        features=CatalogFeatureReader(FRAMEWORK.catalog),
+        features=CatalogFeatureReader(args.framework.catalog),
         now=system_now,
         repo_state=repo_state,
         errors_command=ERRORS_COMMAND,
@@ -283,7 +281,7 @@ def _command_job_kill(args: argparse.Namespace) -> BaseModel:
 def _command_list(args: argparse.Namespace) -> BaseModel:
     return CampaignService(
         store=JsonlCampaignStore(layout.campaigns_dir(_state_dir(args))),
-        features=CatalogFeatureReader(FRAMEWORK.catalog),
+        features=CatalogFeatureReader(args.framework.catalog),
         now=system_now,
         repo_state=repo_state,
         errors_command=ERRORS_COMMAND,
@@ -291,19 +289,19 @@ def _command_list(args: argparse.Namespace) -> BaseModel:
 
 
 def _command_run(args: argparse.Namespace) -> BaseModel:
-    return _service(_campaign_dir(args), args).run(
+    return _service(_campaign_dir(args), args, queue=True).run(
         campaign_id=_campaign_id(args)
     )
 
 
 def _command_pause(args: argparse.Namespace) -> BaseModel:
-    return _service(_campaign_dir(args), args).pause(
+    return _service(_campaign_dir(args), args, queue=True).pause(
         campaign_id=_campaign_id(args), kill=args.kill
     )
 
 
 def _command_retry(args: argparse.Namespace) -> BaseModel:
-    return _service(_campaign_dir(args), args).retry_units(
+    return _service(_campaign_dir(args), args, queue=True).retry_units(
         campaign_id=_campaign_id(args),
         filters=_filters(args),
         reason=args.reason,
@@ -311,7 +309,7 @@ def _command_retry(args: argparse.Namespace) -> BaseModel:
 
 
 def _command_create(args: argparse.Namespace) -> BaseModel:
-    return _service(_campaign_dir(args), args).create_campaign(
+    return _service(_campaign_dir(args), args, queue=True).create_campaign(
         campaign_id=_campaign_id(args),
         repo_root=_repo_root(args),
         releases=args.release or (),
@@ -328,7 +326,7 @@ def _command_create(args: argparse.Namespace) -> BaseModel:
 
 
 def _command_status(args: argparse.Namespace) -> BaseModel:
-    return _service(_campaign_dir(args)).campaign_status(
+    return _service(_campaign_dir(args), args).campaign_status(
         campaign_id=_campaign_id(args),
         filters=_filters(args),
         group_by=args.group_by,
@@ -338,7 +336,7 @@ def _command_status(args: argparse.Namespace) -> BaseModel:
 
 
 def _command_units(args: argparse.Namespace) -> BaseModel:
-    return _service(_campaign_dir(args)).list_units(
+    return _service(_campaign_dir(args), args).list_units(
         campaign_id=_campaign_id(args),
         filters=_filters(args),
         limit=args.limit,
@@ -346,7 +344,7 @@ def _command_units(args: argparse.Namespace) -> BaseModel:
 
 
 def _command_history(args: argparse.Namespace) -> BaseModel:
-    return _service(_campaign_dir(args)).unit_history(
+    return _service(_campaign_dir(args), args).unit_history(
         campaign_id=_campaign_id(args),
         filters=_filters(args),
         limit=args.limit,
@@ -357,7 +355,7 @@ def _command_export(args: argparse.Namespace) -> BaseModel:
     state = _state_dir(args)
     campaign_id = _campaign_id(args)
     output = args.output or layout.export_file(state, campaign_id)
-    return _service(_campaign_dir(args)).export_campaign(
+    return _service(_campaign_dir(args), args).export_campaign(
         campaign_id=campaign_id,
         output=Path(output).expanduser().resolve(),
         jobs=JobDirFiles(layout.jobs_dir(state)),
@@ -373,7 +371,7 @@ def _job_service(args: argparse.Namespace) -> JobService:
     return JobService(
         workspace=workspace,
         config=FileConfigStore(workspace.resolve_state_dir),
-        framework=FRAMEWORK,
+        framework=args.framework,
         results=LocalJobResultStoreFactory(),
         lanes=FileLanePool(
             lambda: layout.lanes_dir(workspace.resolve_state_dir())
@@ -408,13 +406,13 @@ def _reconcile(args: argparse.Namespace) -> None:
     try:
         CampaignService(
             store=JsonlCampaignStore(layout.campaigns_dir(state)),
-            features=CatalogFeatureReader(FRAMEWORK.catalog),
+            features=CatalogFeatureReader(args.framework.catalog),
             now=system_now,
             repo_state=repo_state,
             errors_command=ERRORS_COMMAND,
             jobs=_job_runner(_job_service(args)),
         ).reconcile()
-    except (JobServiceError, CampaignError, OSError) as error:
+    except (JobServiceError, ValueError, OSError) as error:
         # The command's own answer stands; the next caller retries.
         print("reconcile failed: {}".format(error), file=sys.stderr)
 
@@ -422,7 +420,7 @@ def _reconcile(args: argparse.Namespace) -> None:
 def _read_events(
     args: argparse.Namespace, since_seq: int
 ) -> AwaitEventsResponse:
-    return _service(_campaign_dir(args)).await_events(
+    return _service(_campaign_dir(args), args).await_events(
         campaign_id=_campaign_id(args),
         since_seq=since_seq,
         kinds=args.kinds or (),
@@ -946,9 +944,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    load_reader: Callable[[Path], SuiteReader] = load_checkout_reader,
+) -> int:
+    """Run one command. ``load_reader`` loads the suite reader of the
+    checkout the command reads feature files from, when it first does."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    # Only a command that reads feature files loads the reader, so the
+    # others work while it is broken, or with no checkout at all.
+    args.framework = BehaveFramework(lambda: load_reader(_repo_root(args)))
     if args.command == "mcp":
         if args.repo_root is not None:
             # The server reads its settings from the environment when it

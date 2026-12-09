@@ -7,6 +7,7 @@ import threading
 import time
 
 from pro_e2e.behave.framework import BehaveFramework
+from pro_e2e.behave.suite import no_reader
 from pro_e2e.job_process import JobProcess
 from pro_e2e.jobs.adapters import LocalJobResultStore
 from pro_e2e.jobs.domain.jobs import Stopping
@@ -56,7 +57,7 @@ def report_command(job_dir, elements, returncode=0):
 
 def test_a_job_decides_its_unit_s_result_from_its_report(tmp_path):
     job_dir, store = queued(tmp_path)
-    process = JobProcess(job_dir, BehaveFramework())
+    process = JobProcess(job_dir, BehaveFramework(no_reader))
 
     # behave also reports the other combo's row, skipped.
     process.run(

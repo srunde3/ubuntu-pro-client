@@ -165,6 +165,28 @@ def test_a_second_server_on_a_taken_port_exits_and_says_why(tmp_path):
     assert first_still_serves == 200
 
 
+def test_a_server_on_a_checkout_without_a_suite_reader_exits_and_says_why(
+    tmp_path,
+):
+    repo_root = make_repo_with_feature(tmp_path, suite_reader=False).resolve()
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pro_e2e.cli", "mcp"],
+        env=_server_env(tmp_path, repo_root, _free_port()),
+        capture_output=True,
+        text=True,
+        timeout=STARTUP_SECONDS,
+    )
+
+    assert (result.returncode, result.stderr.strip()) == (
+        1,
+        "pro-e2e mcp: {} has no suite reader "
+        "(features/tools/suite/reader.py): rebase it onto main".format(
+            repo_root
+        ),
+    )
+
+
 @asynccontextmanager
 async def _client(url):
     async with streamable_http_client(url) as (read, write, _):

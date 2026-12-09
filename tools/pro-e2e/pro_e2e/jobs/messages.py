@@ -51,7 +51,7 @@ class FeatureCatalogEntry(BaseModel):
 
 
 class UnreadableFeature(BaseModel):
-    """A feature file that cannot be parsed, and the parser's error."""
+    """A feature file that cannot be read, and why."""
 
     path: str = ""
     error: str = ""

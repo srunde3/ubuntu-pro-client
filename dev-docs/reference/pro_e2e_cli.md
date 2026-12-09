@@ -165,8 +165,8 @@ Each takes a `JOB_ID`.
 The feature catalogue, read from the checkout's feature files.
 
 * `feature list`: Every feature file, with `--release`, `--machine-type`
-  and `--tag` filters. `unreadable` lists each file that cannot be parsed,
-  with the parser's error, whatever the filters.
+  and `--tag` filters. `unreadable` lists each file that cannot be read,
+  with the suite reader's reasons, whatever the filters.
 * `feature describe FEATURE`: One feature's scenarios and the combos each
   covers. `--full` adds each outline's Examples rows, each with its line,
   combo and cells.
@@ -222,7 +222,7 @@ exists; no unit matching the filters; max jobs for a pool no unit in
 scope draws on; fewer than one for a pool, or more than one for `wsl`; max
 jobs above the checkout's `max_jobs.<pool>`, or units in a disabled pool; a
 unit that two scenarios of the same name both cover; a feature file in
-scope that cannot be parsed; a campaign id with
+scope that cannot be read; a campaign id with
 characters other than letters, digits, `.`, `_` and `-`.
 
 ## campaign list, run, pause, retry

@@ -225,7 +225,7 @@ async def test_mcp_describe_feature_names_a_broken_file_and_its_error(
         )
 
     error_text = result_error_text(result)
-    assert f"Feature cannot be parsed: {BROKEN_PATH}" in error_text
+    assert f"Feature cannot be read: {BROKEN_PATH}" in error_text
     assert PARSE_ERROR in error_text
 
 
@@ -248,7 +248,7 @@ async def test_mcp_run_jobs_refuses_a_broken_feature_file(
         )
 
     error_text = result_error_text(result)
-    assert f"Feature cannot be parsed: {BROKEN_PATH}" in error_text
+    assert f"Feature cannot be read: {BROKEN_PATH}" in error_text
     assert PARSE_ERROR in error_text
     assert launcher.calls == []
 

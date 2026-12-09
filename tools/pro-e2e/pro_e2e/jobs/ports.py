@@ -45,7 +45,7 @@ class UnreadableJobFileError(Exception):
 
 
 class FeatureParseError(Exception):
-    """Raised by a Framework when a unit's feature file cannot be parsed."""
+    """Raised by a Framework when a unit's feature file cannot be read."""
 
     def __init__(self, feature: UnreadableFeature) -> None:
         super().__init__(f"{feature.path}: {feature.error}")
@@ -139,7 +139,7 @@ class Framework(Protocol):
 
     def catalog(self, repo_root: Path) -> Catalog:
         """Every feature in the checkout, sorted by path, and every feature
-        file that cannot be parsed, with why."""
+        file that cannot be read, with why."""
         ...
 
     def invocation(
@@ -148,7 +148,7 @@ class Framework(Protocol):
         """How to run ``unit`` in ``repo_root``, writing its report to
         ``report``, and the unit's own instances. Called once, when the job
         is queued. Raises FeatureParseError if the unit's feature file
-        cannot be parsed."""
+        cannot be read."""
         ...
 
     def environment(

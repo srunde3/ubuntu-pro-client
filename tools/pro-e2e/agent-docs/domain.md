@@ -39,7 +39,7 @@ flowchart LR
 | intent | What a caller last asked a campaign to do: run, or hold. |
 | progress | How much work a campaign has left, read off its units. |
 | record | One fact written to a campaign's log. |
-| unreadable | Stored, but impossible to read: a feature file the parser rejects, a job file, or a campaign's files. Shown where it is, with `error` saying why. |
+| unreadable | Stored, but impossible to read: a feature file the suite reader rejects, a job file, or a campaign's files. Shown where it is, with `error` saying why. |
 | reconcile | One pass that brings jobs and campaigns up to date from their files. |
 | state directory | Where one server keeps every job, campaign and lane, `.pro-e2e/` by default. |
 

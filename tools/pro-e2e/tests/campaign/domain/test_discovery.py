@@ -19,7 +19,8 @@ NO_UNREADABLE: dict[str, str] = {}
 EXAMPLE = ([FEATURE], [EVERYWHERE, CONTAINERS], NO_UNREADABLE)
 
 BROKEN_FEATURE = "features/broken.feature"
-# Any parser error: the tests are about which scopes it blocks.
+# Any reason a file cannot be read: the tests are about which scopes it
+# blocks.
 PARSE_ERROR = 'Parser failure in state=steps at line 9: "Bogus"'
 WITH_BROKEN = (
     [FEATURE],

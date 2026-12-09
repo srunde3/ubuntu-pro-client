@@ -7,7 +7,6 @@ import time
 
 import pytest
 
-from pro_e2e.behave.framework import BehaveFramework
 from pro_e2e.campaign import adapters as adapters_module
 from pro_e2e.campaign.adapters import (
     CampaignDirStore,
@@ -54,6 +53,7 @@ from tests.conftest import (
     FakeConfigStore,
     FakeJobLauncher,
     FakeWorkspace,
+    behave_framework,
     job_file,
     make_service,
     run_one,
@@ -459,7 +459,7 @@ class TestCatalogFeatureReader:
 
     def test_a_file_that_cannot_be_parsed_refuses_the_scope(self, tmp_path):
         broken = catalog.UnreadableFeature(
-            path="features/broken.feature", error="any parser error"
+            path="features/broken.feature", error="any reason"
         )
         reader = CatalogFeatureReader(
             lambda repo_root: catalog.Catalog(features=[], unreadable=[broken])
@@ -887,7 +887,7 @@ class TestCampaignsShareTheJobQueue:
         store = JsonlCampaignStore(tmp_path / "campaigns")
         campaigns = CampaignService(
             store=store,
-            features=CatalogFeatureReader(BehaveFramework().catalog),
+            features=CatalogFeatureReader(behave_framework().catalog),
             now=lambda: AT,
             repo_state=lambda root: RepoState(root=str(root)),
             errors_command="job_errors",

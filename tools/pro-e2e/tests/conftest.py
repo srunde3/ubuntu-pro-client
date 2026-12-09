@@ -10,6 +10,7 @@ import pytest
 
 import pro_e2e.mcp.server as server_module
 from pro_e2e.behave.framework import BehaveFramework
+from pro_e2e.behave.suite import SuiteReader, load_reader
 from pro_e2e.campaign.domain.classify import JobStatus
 from pro_e2e.campaign.domain.records import Failure as CampaignFailure
 from pro_e2e.campaign.ports import QueueRefused
@@ -27,6 +28,20 @@ from pro_e2e.jobs.domain.pools import DEFAULT_MAX_JOBS
 from pro_e2e.jobs.domain.results import killed_result
 from pro_e2e.jobs.messages import Combo, JobResult, Outcome, RepoState
 from pro_e2e.jobs.service import JobService
+
+# The repository the tests run in. Its suite reader reads every feature
+# file the tests read, including those of the small checkouts they build,
+# as a server reads every checkout with the reader of the one it serves.
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def repo_reader() -> SuiteReader:
+    return load_reader(REPO_ROOT)
+
+
+def behave_framework() -> BehaveFramework:
+    """The behave adapter, reading with the repository's suite reader."""
+    return BehaveFramework(repo_reader)
 
 
 @pytest.fixture(autouse=True)
@@ -90,11 +105,14 @@ def make_repo_with_feature(
     rel: str | None = "features/cli/sample.feature",
     *,
     name: str = "repo",
+    suite_reader: bool = True,
 ) -> Path:
-    """Build a minimal valid repo_root: a tox.ini plus one feature file.
+    """Build a minimal valid repo_root: a tox.ini, the repository's suite
+    reader and one feature file.
 
     Pass ``rel=None`` to get just the ``features/`` directory with no
-    feature file, for tests that only care about repo_root validation.
+    feature file, for tests that only care about repo_root validation, and
+    ``suite_reader=False`` for a checkout without a reader.
     """
     repo_root = tmp_path / name
     if rel is None:
@@ -104,7 +122,17 @@ def make_repo_with_feature(
         feature_path.parent.mkdir(parents=True, exist_ok=True)
         feature_path.write_text(UNIT_FEATURE, encoding="utf-8")
     (repo_root / "tox.ini").write_text("[tox]\n", encoding="utf-8")
+    if suite_reader:
+        give_suite_reader(repo_root)
     return repo_root
+
+
+def give_suite_reader(repo_root: Path) -> None:
+    """Give a checkout the repository's suite reader, as every checkout
+    carries one, for a server started on it in its own process."""
+    features = repo_root / "features"
+    (features / "__init__.py").touch()
+    (features / "tools").symlink_to(REPO_ROOT / "features" / "tools")
 
 
 class FakeLease:
@@ -340,7 +368,7 @@ def make_service(workspace, **ports) -> JobService:
     """A ``JobService`` over fakes; any port or callable can be given."""
     defaults = dict(
         config=FakeConfigStore(),
-        framework=BehaveFramework(),
+        framework=behave_framework(),
         results=LocalJobResultStoreFactory(),
         lanes=FakeLanePool(),
         launcher=FakeJobLauncher(),

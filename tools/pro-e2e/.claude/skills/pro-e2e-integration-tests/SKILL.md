@@ -1,6 +1,6 @@
 ---
 name: pro-e2e-integration-tests
-description: What integration tests in tools/pro-e2e test, with good and bad examples. Covers MCP tools over the real protocol, server wiring and startup, the pro-e2e CLI, and the parser on the real features/ corpus. Use when writing or reviewing tests for an MCP tool, a CLI command, server.py wiring, startup config, or parsing of real feature files.
+description: What integration tests in tools/pro-e2e test, with good and bad examples. Covers MCP tools over the real protocol, server wiring and startup, the pro-e2e CLI, and the real features/ corpus read through the checkout's suite reader. Use when writing or reviewing tests for an MCP tool, a CLI command, server.py wiring, startup config, or reading real feature files.
 ---
 
 # pro-e2e integration tests
@@ -75,7 +75,7 @@ Bad: calling `CampaignService` from a CLI test. That is a service unit test in t
 
 ## Real corpus: the feature files as they are
 
-These tests parse the repository's real `features/`. They check properties that must hold for every feature file: each one parses, scenarios have combos, config tags are read.
+These tests read the repository's real `features/` through its suite reader into the catalog. They check properties that must hold for every feature file: each one reads, scenarios have combos, config tags are read.
 
 Good: an invariant that survives normal feature edits.
 
@@ -83,7 +83,7 @@ Good: an invariant that survives normal feature edits.
 assert len(details) == len(paths)
 ```
 
-Bad: an exact count for a feature that changes often. It breaks when someone adds a release to an Examples table, and the failure says nothing about the parser.
+Bad: an exact count for a feature that changes often. It breaks when someone adds a release to an Examples table, and the failure says nothing about how pro-e2e reads features.
 
 ```python
 assert len(expired.combos) == 8

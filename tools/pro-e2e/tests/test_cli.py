@@ -5,6 +5,8 @@ import tarfile
 
 import pytest
 
+from pro_e2e import cli
+from pro_e2e.behave.suite import ReaderError
 from pro_e2e.campaign.adapters import CampaignDirStore
 from pro_e2e.campaign.domain.records import (
     Cause,
@@ -14,11 +16,11 @@ from pro_e2e.campaign.domain.records import (
     StartedRecord,
     Unit,
 )
-from pro_e2e.cli import main
 from pro_e2e.jobs.adapters import FileConfigStore, LocalJobResultStore
 from pro_e2e.jobs.domain.config import CheckoutConfig
 from pro_e2e.jobs.domain.results import killed_result
 from pro_e2e.jobs.messages import JobRequest
+from tests.conftest import repo_reader
 
 pytestmark = pytest.mark.integration
 
@@ -53,6 +55,12 @@ FEATURE_B = """Feature: B feature
       | release | machine_type  |
       | jammy   | lxd-container |
 """
+
+
+def main(argv):
+    """The CLI, reading feature files with the repository's suite reader,
+    whichever checkout a test builds."""
+    return cli.main(argv, load_reader=lambda checkout: repo_reader())
 
 
 def attempt(unit, outcome, job_id):
@@ -1033,6 +1041,82 @@ def test_a_command_defaults_to_the_checkout_it_runs_in(
 
     shown = json.loads(capsys.readouterr().out)
     assert shown["checkout"]["root"] == str(checkout.resolve())
+
+
+def broken_reader(checkout):
+    raise ReaderError("half edited")
+
+
+def test_a_command_that_reads_no_feature_file_works_with_a_broken_reader(
+    repo, capsys
+):
+    code = cli.main(
+        ["config", "--repo-root", str(repo)], load_reader=broken_reader
+    )
+
+    assert code == 0, capsys.readouterr().err
+
+
+def test_a_command_that_reads_feature_files_says_the_reader_is_broken(
+    repo, capsys
+):
+    code = cli.main(
+        ["feature", "list", "--repo-root", str(repo)],
+        load_reader=broken_reader,
+    )
+
+    assert code == 2
+    assert capsys.readouterr().err.startswith("half edited")
+
+
+def test_a_broken_reader_fails_reconcile_and_not_the_command(repo, capsys):
+    # A running campaign has units to queue, and queueing one reads its
+    # feature file. The broken reader fails before any job is launched.
+    main(
+        [
+            "campaign",
+            "create",
+            "--campaign-id",
+            "1234567",
+            "--repo-root",
+            str(repo),
+        ]
+    )
+    cli.main(
+        [
+            "campaign",
+            "run",
+            "--campaign-id",
+            "1234567",
+            "--repo-root",
+            str(repo),
+        ],
+        load_reader=broken_reader,
+    )
+    capsys.readouterr()
+
+    code = cli.main(
+        ["config", "--repo-root", str(repo)], load_reader=broken_reader
+    )
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert json.loads(captured.out)["checkout"]["root"] == str(repo)
+    assert captured.err.startswith("reconcile failed: half edited")
+
+
+def test_feature_files_are_read_with_the_named_checkout_s_reader(repo):
+    asked = []
+
+    def loader(checkout):
+        asked.append(checkout)
+        return repo_reader()
+
+    code = cli.main(
+        ["feature", "list", "--repo-root", str(repo)], load_reader=loader
+    )
+
+    assert (code, set(asked)) == (0, {repo.resolve()})
 
 
 def test_mcp_serves_the_tools_and_reconciles_nothing(monkeypatch, tmp_path):

@@ -133,11 +133,11 @@ class UnknownJobError(JobServiceError):
 
 
 class UnreadableFeatureError(JobServiceError):
-    """Raised when a call names a feature file that cannot be parsed."""
+    """Raised when a call names a feature file that cannot be read."""
 
     def __init__(self, feature: UnreadableFeature) -> None:
         super().__init__(
-            f"Feature cannot be parsed: {feature.path}: "
+            f"Feature cannot be read: {feature.path}: "
             f"{feature.error.rstrip('.')}. Fix the file, then call again."
         )
         self.feature = feature
@@ -161,8 +161,8 @@ def _discard(results: JobResultStore, requests: list[JobRequest]) -> None:
 
 
 def _refuse_unreadable(feature: str | None, catalog: Catalog) -> None:
-    """Refuse a feature that is on disk but cannot be parsed, naming the
-    parser's error rather than calling it unknown."""
+    """Refuse a feature that is on disk but cannot be read, naming the
+    framework's reasons rather than calling it unknown."""
     for unreadable in catalog.unreadable:
         if unreadable.path == feature:
             raise UnreadableFeatureError(unreadable)

@@ -101,16 +101,10 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "The parser imports only behave and the standard library"
+name = "The checkout's suite reader is loaded from the checkout, never imported by name"
 type = "forbidden"
-source_modules = ["pro_e2e.behave.parser"]
-forbidden_modules = [
-  "pro_e2e.campaign",
-  "pro_e2e.cli",
-  "pro_e2e.job_process",
-  "pro_e2e.jobs",
-  "pro_e2e.mcp",
-]
+source_modules = ["pro_e2e"]
+forbidden_modules = ["features"]
 
 [[tool.importlinter.contracts]]
 name = "campaign uses only domain.catalog, domain.pools and domain.layout from jobs"

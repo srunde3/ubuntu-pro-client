@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pytest
 
-from pro_e2e.behave.framework import BehaveFramework
 from pro_e2e.campaign.adapters import (
     CatalogFeatureReader,
     JsonlCampaignStore,
@@ -37,6 +36,7 @@ from pro_e2e.jobs.adapters import LocalWorkspace
 from pro_e2e.jobs.domain.pools import Pool
 from pro_e2e.jobs.service import JobServiceError, UnknownJobError
 from pro_e2e.mcp.server import create_service
+from tests.conftest import behave_framework
 
 FEATURE = "features/_version.feature"
 # Naming one scenario keeps the campaign to exactly one unit per release, so
@@ -73,7 +73,7 @@ def campaigns_over(service, store):
     """The campaign service every entry point builds, over ``service``."""
     return CampaignService(
         store=store,
-        features=CatalogFeatureReader(BehaveFramework().catalog),
+        features=CatalogFeatureReader(behave_framework().catalog),
         now=system_now,
         repo_state=repo_state,
         errors_command="job_errors",

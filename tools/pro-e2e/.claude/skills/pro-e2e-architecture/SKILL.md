@@ -8,7 +8,7 @@ description: Architecture and design rules for tools/pro-e2e, which runs ubuntu-
 `tools/pro-e2e` is a standalone `uv` project for Python 3.10 and later. The root repository's Python 3.5 rule does not apply here. It ships one package, `pro_e2e`, in six parts:
 
 - `jobs/` is the job service: the catalog, and scenarios run as queued jobs. It knows no test framework.
-- `behave/` is the test framework's adapter: the feature-file parser, the command and environment a job runs with, how a running job is stopped so it cleans up, and reading a job's report and log. It implements `jobs`' `Framework` port.
+- `behave/` is the test framework's adapter: loading the checkout's suite reader and mapping what it reads onto the catalog, the command and environment a job runs with, how a running job is stopped so it cleans up, and reading a job's report and log. It implements `jobs`' `Framework` port.
 - `campaign/` keeps the durable record of a campaign and queues its jobs through the job service.
 - `job_process.py` is the process each job runs under.
 - `mcp/` is the MCP server: `server.py` and its own `settings.py`.
@@ -16,13 +16,13 @@ description: Architecture and design rules for tools/pro-e2e, which runs ubuntu-
 
 ## Dependency direction
 
-The parts are layered: `cli`, then `mcp` and `job_process`, then `behave` and `campaign`, then `jobs`. A part imports only the parts below it, and parts on one level import neither each other. So `behave` is an adapter that `jobs` and `campaign` never import: the composition roots (`cli.py`, `mcp/server.py`, `job_process.py`) build `BehaveFramework` and pass it in. `campaign` imports only `jobs.domain.catalog` (in its adapters only), `jobs.domain.pools` and `jobs.domain.layout`, so it can be extracted on its own. `jobs` imports no other part. The job process imports neither `campaign` nor a front-end. `behave/parser.py` imports only `behave` and the standard library, so it can be lifted out as a library. Only `mcp/server.py` imports the MCP framework; `cli.py` imports the server only when `pro-e2e mcp` runs.
+The parts are layered: `cli`, then `mcp` and `job_process`, then `behave` and `campaign`, then `jobs`. A part imports only the parts below it, and parts on one level import neither each other. So `behave` is an adapter that `jobs` and `campaign` never import: the composition roots (`cli.py`, `mcp/server.py`, `job_process.py`) build `BehaveFramework` and pass it in. `campaign` imports only `jobs.domain.catalog` (in its adapters only), `jobs.domain.pools` and `jobs.domain.layout`, so it can be extracted on its own. `jobs` imports no other part. The job process imports neither `campaign` nor a front-end. No module imports the checkout's `features` package by name: `behave/suite.py` loads it from the checkout's files (DEC-58). Only `mcp/server.py` imports the MCP framework; `cli.py` imports the server only when `pro-e2e mcp` runs.
 
 `uv run lint-imports` enforces these rules and the layer table below, using the contracts under `[tool.importlinter]` in `pyproject.toml`. If a change breaks a contract, first move the code to the layer it belongs in. Change a contract only when the architecture itself changes, in the same commit, with the reason in the commit message.
 
 ## Layers
 
-`jobs` and `campaign` use ports and adapters. A layer with more than one concern is a package with one module per concern. `behave/` is the adapter for `jobs`' `Framework` port: `framework.py` holds `BehaveFramework`, and `parser`, `command`, `environment`, `report` and `logs` hold what it knows about behave.
+`jobs` and `campaign` use ports and adapters. A layer with more than one concern is a package with one module per concern. `behave/` is the adapter for `jobs`' `Framework` port: `framework.py` holds `BehaveFramework`, `suite` loads the checkout's suite reader, and `command`, `environment`, `report` and `logs` hold what it knows about behave.
 
 | Layer | `jobs/` | `campaign/` | Rule |
 | --- | --- | --- | --- |
@@ -44,7 +44,8 @@ Small collaborators are passed as plain callables, not ports: the clock (`now_ut
 | Change | Put it in |
 | --- | --- |
 | A rule about units, attempts, campaign states, scheduling or classification | the module for that concern in the part's `domain/` |
-| Anything about how behave reads, runs, stops or reports a scenario (Gherkin, the command, `UACLIENT_BEHAVE_*`, the stop signal and grace period, the JSON report, the plain-formatter log) | `behave/`, reached through the `Framework` port |
+| Anything about how behave reads, runs, stops or reports a scenario (mapping the suite model onto the catalog, run names, the command, `UACLIENT_BEHAVE_*`, the stop signal and grace period, the JSON report, the plain-formatter log) | `behave/`, reached through the `Framework` port |
+| A rule about what a valid feature file is | the suite reader in `features/tools/suite`, on main |
 | How a result is shown to a caller or written for a reviewer | the part's views |
 | A new kind of external interaction | a `Protocol` in `ports.py`, an adapter in `adapters.py`, and a fake for tests |
 | What a tool or command does | the service method |
@@ -102,7 +103,7 @@ Only facts are written (the plan, intents, retries, attempts and their outcomes,
 
 ## Duplication and vocabulary
 
-Duplication across `jobs`, `campaign` and the parser is intentional (the parser keeps its own types, which `behave/framework.py` maps onto the catalog's), so each part can move upstream on its own. Do not merge copies or add imports between parts or sync tests. Copy small reference lists from `features/` by hand, as `pools.py` does for machine types.
+Duplication across `jobs` and `campaign` is intentional, so each part can move upstream on its own. Do not merge copies or add imports between parts or sync tests. Feature files are the exception: the checkout's own suite reader (`features/tools/suite` on main) reads them, and `behave/framework.py` maps its model onto the catalog's types. A rule about what a valid feature file is belongs in that reader, upstream, not here. Copy small reference lists from `features/` by hand, as `pools.py` does for machine types.
 
 Copies must agree on the concept. A field, enum value or term that means the same thing has the same name and the same values in every copy. When you touch a copy that disagrees, make it agree.
 
@@ -122,7 +123,7 @@ The test tree mirrors the source tree, so a failing file names the module that b
 | Directory | Holds |
 | --- | --- |
 | `tests/jobs/` | one file per `jobs/` module, with `domain/` mirrored as a directory, plus `test_golden.py` for on-disk byte shapes and `test_reconcile.py` for reconcile across processes |
-| `tests/behave/` | one file per `behave/` module, plus `test_parser_integration.py` for the real corpus |
+| `tests/behave/` | one file per `behave/` module, plus `test_framework_integration.py` for the real corpus |
 | `tests/campaign/` | one file per `campaign/` module, with `domain/` and `views/` mirrored as directories; `test_service.py` and `test_service_commands.py` both test `service.py` |
 | `tests/mcp/` | the tools over the real MCP protocol, the server's wiring, `test_settings.py`, and `test_startup.py` for settings at import |
 | `tests/test_cli.py` | the `pro-e2e` command |
@@ -130,7 +131,7 @@ The test tree mirrors the source tree, so a failing file names the module that b
 
 A test file holds the tests of one module. Helpers and constants it needs are defined in it, so the file reads on its own.
 
-Each directory is a Python package, so test files with the same name can coexist. Every fake lives in `tests/conftest.py`, one per port, so tests across tiers share it; `make_service` builds a `JobService` over them, so a new port is added in one place. An autouse fixture points `PRO_E2E_STATE_DIR` at the test's own directory, because every front-end reconciles. The `pro-e2e-unit-tests`, `pro-e2e-integration-tests` and `pro-e2e-e2e-tests` skills describe what each tier tests.
+Each directory is a Python package, so test files with the same name can coexist. Every fake lives in `tests/conftest.py`, one per port, so tests across tiers share it. Tests read feature files with the repository's own suite reader (`behave_framework()`, `repo_reader`), as a server reads every checkout with its own checkout's reader; `make_service` builds a `JobService` over them, so a new port is added in one place. An autouse fixture points `PRO_E2E_STATE_DIR` at the test's own directory, because every front-end reconciles. The `pro-e2e-unit-tests`, `pro-e2e-integration-tests` and `pro-e2e-e2e-tests` skills describe what each tier tests.
 
 ## Checks
 

@@ -13,7 +13,7 @@ other.
 - `list_features` -- lightweight catalog of feature files.
   - Each entry: `path`, `title`, `scenario_count`, `requires_config`. `describe_feature` gives the combos each scenario covers.
   - Optional `release`, `machine_type` and `tag` filters keep only features with at least one matching scenario.
-  - `unreadable` lists every feature file that cannot be parsed, with `path` and the parser's `error`, whatever the filters.
+  - `unreadable` lists every feature file that cannot be read, with `path` and `error`, the suite reader's reasons on one line, whatever the filters.
 - `describe_feature` -- detail for a single feature (`feature` must be a path from `list_features`).
   - Returns its title, tags, required config, and every scenario: name, line, type, tags, required config, and the distinct `(release, machine_type)` combos it supports.
   - `full` adds each outline's `example_columns` and `examples`: every `Examples` row with its `line`, its `combo` and its `cells`, in the order of `example_columns`.
@@ -147,8 +147,18 @@ uv run pro-e2e mcp
 It serves `--repo-root` if given, else `UBUNTU_PRO_CLIENT_REPO`, else the
 checkout holding the directory it starts in: the nearest directory, from there
 upwards, holding `features/` and `tox.ini`. Outside any checkout, or given a
-directory that is not one, the server exits with an error. Every tool
-lists features from that checkout, runs jobs in its working tree as it is, and
+directory that is not one, the server exits with an error.
+
+The server reads feature files with the checkout's own suite reader
+(`features/tools/suite` on main), so a file is judged by that checkout's
+conventions. It loads the reader before it listens, and exits with an error if
+the checkout has none: rebase an older checkout onto main. A file the reader
+rejects is listed as unreadable, with the reader's reasons. Feature files are
+read again whenever they change; an edit to the reader itself takes effect when
+the server restarts. A CLI command loads the reader only when it reads feature
+files, so `job kill`, `config` and the like work while it is broken.
+
+Every tool lists features from that checkout, runs jobs in its working tree as it is, and
 keeps its state there, so an agent tests its edits by saving them and running a
 job. No tool takes a checkout: an MCP client may see the checkout at another
 path, as an agent in a container that mounts it does. `show_config` names the
@@ -258,7 +268,7 @@ directory at another path.
 ## Safety constraints
 
 - `feature` must be one of the paths returned by `list_features`.
-- A call that names a feature file that cannot be parsed is refused with the parser's error, and so is a campaign whose scope covers one.
+- A call that names a feature file that cannot be read is refused with the suite reader's reasons, and so is a campaign whose scope covers one.
 - A job is exactly one unit: `scenario`, `release` and `machine_type` are required.
 - Cloud machine types are blocked by default and require `pro-e2e config set max_jobs.cloud N`.
 - Concurrent jobs are capped per pool: one LXD job and one WSL job by default.
